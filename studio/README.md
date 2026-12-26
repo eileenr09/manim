@@ -3,8 +3,9 @@
 A Netlify website that turns a textbook chapter and a prompt into a narrated Manim video.
 
 1. **Choose** a PDF and a chapter. The book is read in your browser; only the chosen text is sent to your site.
-2. **Shape** the storyboard: edit the narration, or tell Claude how to rewrite, add or reorder steps.
-3. **Make the video.** Claude writes a Manim scene per step, the voice is recorded, and a GitHub Actions job in this
+2. **Make the video.** One click runs everything: script, animations, voice and the finished MP4. Tick the review box
+   to edit the script first, or change steps afterwards and make it again.
+3. Behind the scenes, Claude writes a Manim scene per step, the voice is recorded, and a GitHub Actions job in this
    fork renders each scene in time with the voice. Scenes that crash or have overlapping text are sent back to be fixed.
 
 Netlify hosts the site, the API calls and the finished videos. It can't run Manim, so
@@ -15,7 +16,9 @@ Netlify hosts the site, the API calls and the finished videos. It can't run Mani
 1. In this fork, open **Actions** and enable workflows.
 2. On GitHub, create a fine-grained personal access token: only this repository, permission **Actions: Read and write**.
 3. In Netlify, import this repository. The settings come from `netlify.toml`.
-4. In Netlify, add these environment variables, then deploy:
+4. In Netlify, set **Visitor access, Production visibility** to **Public**. With Netlify's own Private or Password
+   setting, GitHub can't deliver videos. `STUDIO_PASSWORD` protects the site instead.
+5. In Netlify, add these environment variables, then deploy:
 
 | Name | Needed | What it is |
 |---|---|---|

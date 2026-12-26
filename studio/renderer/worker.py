@@ -83,7 +83,8 @@ class Studio:
     def call(self, method, path, body=None):
         raw = isinstance(body, bytes)
         data = body if raw or body is None else json.dumps(body).encode()
-        for attempt in range(5):
+        attempt, give_up = 0, time.time() + 600
+        while attempt < 5:
             req = urllib.request.Request(f"{self.base}/{path}", data=data, method=method, headers={
                 "Authorization": f"Bearer {self.token()}", "User-Agent": "chapter-studio-render",
                 "Content-Type": "application/octet-stream" if raw else "application/json"})
@@ -93,11 +94,17 @@ class Studio:
             except urllib.error.HTTPError as e:
                 if e.code == 409:
                     raise Stopped from None
+                if e.code == 401 and time.time() < give_up:
+                    time.sleep(20)  # Netlify's visitor password is on: wait in case it is turned off
+                    continue
+                if e.code == 401:
+                    raise RuntimeError("Netlify is blocking this job. Set Production visibility to Public") from None
                 if e.code < 500 and e.code != 429:
                     raise RuntimeError(f"The website answered {e.code}") from None
             except OSError:
                 pass
             time.sleep(2 ** attempt)
+            attempt += 1
         raise RuntimeError("The website could not be reached")
 
     def get(self, path):

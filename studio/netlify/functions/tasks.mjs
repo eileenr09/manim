@@ -30,12 +30,17 @@ async function pool(items, size, fn) {
 }
 
 const tasks = {
-  async plan({ id }) {
+  async plan({ id, url }) {
     const job = await db.getJob(id);
     job.storyboard = await ai.writeStoryboard(job, await db.readText(`jobs/${id}/source`));
     await db.saveJob(job);
     await db.writeJson(`index/${id}`, { id, title: job.storyboard.title, createdAt: job.createdAt });
-    await db.setStatus(id, { phase: "ready" });
+    if (!job.auto) return db.setStatus(id, { phase: "ready" });
+    // One click makes the whole video: carry straight on to the animations.
+    job.renderId = db.newId();
+    await db.saveJob(job);
+    await db.setStatus(id, { phase: "writing", renderId: job.renderId, done: 0, total: job.storyboard.steps.length });
+    await tasks.render({ id, renderId: job.renderId, url });
   },
   async revise({ id, index, insert, instruction }) {
     const job = await db.getJob(id);

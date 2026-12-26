@@ -18,8 +18,11 @@ async function task(req, payload) {
   const body = JSON.stringify(payload);
   const r = await fetch(`${siteUrl(req)}/internal/tasks`, { method: "POST", body, headers: { "content-type": "application/json", "x-studio-task": signTask(body) } });
   if (!r.ok) {
-    await db.setStatus(payload.id, { phase: "failed", error: "The background worker didn't start. Please try again." });
-    throw new HttpError(502, "The background worker didn't start. Please try again.");
+    const error = r.status === 401
+      ? "Netlify is blocking the site from working. In Netlify, open Project configuration, Visitor access, and set Production visibility to Public. Your studio password still protects your videos."
+      : "The background worker didn't start. Please try again.";
+    await db.setStatus(payload.id, { phase: "failed", error });
+    throw new HttpError(502, error);
   }
 }
 async function idle(id) {
@@ -77,12 +80,13 @@ async function route(req) {
       minutes: Math.max(1, Math.min(12, Number(b.minutes) || 4)),
       audience: ["beginner", "student", "advanced"].includes(b.audience) ? b.audience : "student",
       quality: b.quality === "best" ? "best" : "balanced", storyboard: null,
+      auto: b.auto !== false, voice: validVoice(b.voice) ? b.voice : "builtin:af_heart", resolution: b.resolution === "720" ? "720" : "1080",
     };
     await db.writeText(`jobs/${job.id}/source`, source);
     await db.saveJob(job);
     await db.writeJson(`index/${job.id}`, { id: job.id, title: job.section || job.book || "Untitled", createdAt: job.createdAt });
     await db.setStatus(job.id, { phase: "planning" });
-    await task(req, { kind: "plan", id: job.id });
+    await task(req, { kind: "plan", id: job.id, url: siteUrl(req) });
     return json({ id: job.id }, 201);
   }
   if (parts[0] !== "jobs" || !parts[1]) throw new HttpError(404, "Not found");
@@ -106,7 +110,7 @@ async function route(req) {
   if (at === "POST jobs/:id/plan") {
     await db.getJob(id); await idle(id);
     await db.setStatus(id, { phase: "planning" });
-    await task(req, { kind: "plan", id });
+    await task(req, { kind: "plan", id, url: siteUrl(req) });
     return json({ ok: true }, 202);
   }
   if (at === "POST jobs/:id/revise") {

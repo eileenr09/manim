@@ -47,6 +47,7 @@ label { font-weight: 600; display: block; margin-bottom: 6px; }
 .tick:hover { background: none; text-decoration: underline; }
 .tick::before { content: ""; position: absolute; left: 0; top: -1px; width: 15px; height: 15px; border-radius: 50%; background: var(--page); border: 3px solid currentColor; }
 .tick span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.line.many .tick span { display: none; }
 .tick b { font: 600 1.05rem var(--book); display: block; }
 .tick.on::before { background: var(--amber); }
 .tick.busy::before { background: var(--amber); animation: pulse 1.4s ease-in-out infinite; }
@@ -93,6 +94,8 @@ label { font-weight: 600; display: block; margin-bottom: 6px; }
 .list li { border-top: 1px solid var(--rule); display: flex; align-items: center; gap: 14px; }
 .list a { flex: 1; min-width: 0; padding: 18px 0; color: var(--ink); text-decoration: none; font: 600 1.3rem var(--book); }
 .list a:hover { color: var(--blue); }
+details.edit { margin-top: 34px; } details.edit > summary { font: 600 1.55rem var(--book); cursor: pointer; padding: 8px 0; }
+.check { display: flex; gap: 10px; align-items: center; font-weight: 400; } .check input { width: 20px; height: 20px; }
 .note { border-left: 4px solid var(--amber); background: var(--sheet); padding: 12px 16px; margin-top: 22px; }
 .note.bad { border-color: var(--red); }
 dl { margin: 34px 0 0; }
@@ -107,6 +110,7 @@ dd strong.bad { color: var(--red); }
   .bar { position: static; }
   .line { flex-direction: column; padding: 0 0 0 26px; } .line::before { left: 6px; right: auto; top: 8px; bottom: 8px; width: 3px; height: auto; }
   .line::after { display: none; } .tick { padding: 6px 0; min-height: 44px; } .tick::before { left: -26px; top: 9px; }
+  .line.many .tick span { display: inline; }
   .tick b { display: inline; margin-right: 6px; } .tick span { display: inline; }
   dl > div { grid-template-columns: 1fr; }
 }
