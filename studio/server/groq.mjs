@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 const base = () => process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
 export const groqModel = () => process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const tokens = (s) => Math.ceil(s.length / 3.3);
+export const tokens = (s) => Math.ceil(s.length / 3.6);
 
 // A background function may run for 15 minutes. Work that has to wait longer
 // than that throws Later, and the task starts again from what it has saved.

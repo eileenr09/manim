@@ -195,7 +195,38 @@ class StepScene(NarratedScene):
             self.show("left", work, run_time=b.duration * 0.6)`;
 const CODE = obj({ code: str });
 
-const animator = async () => ANIMATOR + (await smallPlan() ? "" : EXAMPLE);
+// The same rules in few words, so a free Groq plan has room left to answer.
+const COMPACT = String.raw`Write Manim Community code for one scene of a narrated video. Return the full Python file, compact, no comments. Follow this pattern exactly:
+
+from narrated import *
+
+class StepScene(NarratedScene):
+    def construct(self):
+        title = self.heading("The Vertical Line Test")
+        with self.beat(0) as b:
+            self.play(Write(title), run_time=b.duration * 0.2)
+            axes = Axes(x_range=[-3, 3, 1], y_range=[-1, 5, 1], x_length=5.6, y_length=4.2, axis_config={"color": MUTED})
+            curve = axes.plot(lambda x: x**2, x_range=[-2.2, 2.2], color=BLUE_A1)
+            name = MathTex("y = x^2", color=BLUE_A1, font_size=36).next_to(axes, DOWN, buff=0.15)
+            self.show("left", VGroup(axes, curve, name), run_time=b.duration * 0.5)
+        with self.beat(1) as b:
+            t = ValueTracker(-2)
+            dot = always_redraw(lambda: Dot(axes.c2p(t.get_value(), t.get_value() ** 2), color=CORAL))
+            self.play(FadeIn(dot), run_time=b.duration * 0.1)
+            self.play(t.animate.set_value(2), run_time=b.duration * 0.6)
+        with self.beat(2) as b:
+            work = VGroup(MathTex(r"x = 0"), MathTex(r"y = 0^2 = 0"), Text("one output", font_size=28, color=MINT)).arrange(DOWN, aligned_edge=LEFT, buff=0.4)
+            self.show("right", work, run_time=b.duration * 0.6)
+
+Rules:
+- Use every beat once, in order. Plays inside a beat total under b.duration. No self.wait.
+- self.show(zone, group, run_time) puts one whole picture in "left", "right", "full" or "bottom": it fits it and removes what was there. Always use it for new pictures, with everything in one VGroup. Moving parts go on afterwards, placed with axes.c2p.
+- self.clear_stage() removes all but the heading.
+- Boxes with words: VGroup(Rectangle(width=2.4, height=1.4, color=BLUE_A1), Text("f")), the text centred inside. Labels go outside with next_to, never across an edge. Chains: VGroup(...).arrange(RIGHT, buff=0.6).
+- MathTex for all maths and symbols, raw strings, never $ signs. Text for plain words only, no backslashes. font_size 28 to 48.
+- Colours: INK, MUTED, BLUE_A1, AMBER, CORAL, MINT. Each scene needs a real drawing and movement. Labels short, never the narration.
+- Only basic Manim you are sure of. No images, files or other imports. Check the maths.`;
+const animator = async () => await smallPlan() ? COMPACT : ANIMATOR + EXAMPLE;
 
 const beatsText = (step) => step.beats.map((b, i) => `Beat ${i}\n  voice: ${b.say}\n  picture: ${b.show}`).join("\n");
 
@@ -210,6 +241,7 @@ export async function writeScene(job, step, index) {
 const tidyCode = (c) => c.replace(/^\s*```(?:python)?\n|\n```\s*$/g, "");
 
 export async function repairScene(job, step, code, problem) {
+  if (await smallPlan()) problem = problem.length > 900 ? "..." + problem.slice(-900) : problem;
   const out = await ask({
     best: job.quality === "best", code: true, maxTokens: 32000, schema: CODE, system: await animator(),
     user: `This scene has a problem. Fix it and return the full corrected file. Keep what already works.\n\nScene title: ${step.title}\n${beatsText(step)}\n\n<code>\n${code}\n</code>\n\n<problem>\n${problem}\n</problem>`,
