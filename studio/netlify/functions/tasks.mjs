@@ -93,7 +93,7 @@ const tasks = {
     });
     if (!(await current(t))) return;
     for (const k of await db.listKeys(`jobs/${t.id}/repair/`)) await db.remove(k);
-    await db.writeJson(`jobs/${t.id}/manifest`, { renderId: t.renderId, voice: job.voice, resolution: job.resolution, steps: manifest, repairs: ai.provider() === "groq" && !small ? 4 : 2 });
+    await db.writeJson(`jobs/${t.id}/manifest`, { renderId: t.renderId, voice: job.voice, resolution: job.resolution, steps: manifest, repairs: ai.provider() !== "groq" ? 2 : small ? 3 : 4 });
     await db.setStatus(t.id, { phase: "queued", renderId: t.renderId });
     await startRender({ job_id: t.id, render_id: t.renderId, studio_url: t.url });
   },

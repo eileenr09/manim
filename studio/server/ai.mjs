@@ -60,9 +60,13 @@ const AUDIENCE = {
 };
 
 const clean = (s) => String(s ?? "").trim();
+// Intervals and symbols are read badly by voices: say them in words.
+const spoken = (s) => s
+  .replace(/[\[(]\s*(-?[\w. ]+?)\s*,\s*(?:\u221e|infinity)\s*\)/gi, "from $1 to infinity")
+  .replace(/f\(x\)/g, "f of x").replace(/\s*=\s*/g, " equals ").replace(/\u221a/g, "the square root of ").replace(/\u00b2/g, " squared").replace(/\u221e/g, "infinity");
 const cleanStep = (s) => ({
   title: clean(s.title), concept: clean(s.concept),
-  beats: (s.beats ?? []).map((b) => ({ say: clean(b.say), show: clean(b.show) })).filter((b) => b.say).slice(0, 10),
+  beats: (s.beats ?? []).map((b) => ({ say: spoken(clean(b.say)), show: clean(b.show) })).filter((b) => b.say).slice(0, 10),
 });
 
 const brief = (job, source) => `<source section="${job.section.replace(/[<>"]/g, "")}">\n${source}\n</source>\n\n<request>\n${job.prompt || "Teach the main concepts of this section."}\n</request>`;

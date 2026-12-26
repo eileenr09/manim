@@ -97,6 +97,11 @@ class _Narration:
 
     def show(self, zone, mobject, run_time=1.5):
         """Put a picture in a zone: fit it, fade out what was there, draw it."""
+        self._ensure_heading()
+        if zone == "bottom" and mobject.height * min(1, 13 / max(mobject.width, 1e-6)) > 1.4:
+            # Too tall for the strip: use an empty side, or the whole frame.
+            free = [z for z in ("right", "left") if not self._others(z, keep=(mobject,))]
+            zone = "full" if len(free) != 1 else free[0]
         cx, cy, w, h = _ZONES[zone]
         s = min(w / max(mobject.width, 1e-6), h / max(mobject.height, 1e-6))
         if s < 1:
@@ -113,6 +118,14 @@ class _Narration:
         how = Write if isinstance(mobject, _LABELS) else Create
         self.play(how(mobject), run_time=run_time)
         return mobject
+
+    def _ensure_heading(self):
+        """Every scene keeps its title on screen, even if the code forgot it."""
+        if not getattr(self, "_heading", None):
+            with open(os.environ["STUDIO_FALLBACK"]) as f:
+                self.heading(json.load(f)["title"])
+        if not any(self._heading in m.get_family() for m in self.mobjects):
+            self.play(FadeIn(self._heading), run_time=0.4)
 
     def clear_stage(self, run_time=0.5):
         """Fade out everything except the heading."""
@@ -172,7 +185,7 @@ class _Narration:
                 self._issues.append(f"End of beat {i}: “{name}” runs off the edge of the frame")
             if "\\" in name and self._is_text(name):
                 self._issues.append(f"End of beat {i}: Text(“{name}”) shows raw LaTeX. Use MathTex for maths")
-            if y1 - y0 < 0.13 and x1 - x0 > 0.3:
+            if y1 - y0 < 0.17 and x1 - x0 > 0.3:
                 self._issues.append(f"End of beat {i}: “{name}” is too small to read")
         for m in self._boxes():
             bx0, bx1, by0, by1 = m.get_left()[0], m.get_right()[0], m.get_bottom()[1], m.get_top()[1]
