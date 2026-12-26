@@ -63,6 +63,17 @@ def words(s, size=32, colour=INK):
     return Text(re.sub(r"[$\\{}]", "", s) or " ", font_size=size * 0.88, color=colour)
 
 
+def wrapped(s, size, width):
+    """Words over several centred lines; formulas stay in one piece."""
+    rows, row = [], ""
+    for w in re.findall(r"\$[^$]*\$\S*|\S+", str(s)) or [" "]:
+        if row and len(re.sub(r"[$\\{}]", "", row + w)) >= width:
+            rows.append(row)
+            row = ""
+        row = f"{row} {w}".strip()
+    return VGroup(*[words(r, size) for r in (*rows, row)]).arrange(DOWN, buff=0.14)
+
+
 def step_for(span):
     raw = span / 6
     p = 10 ** math.floor(math.log10(raw))
@@ -292,7 +303,7 @@ class TemplateScene(NarratedScene):
             c = (lambda v: axes.c2p(o, v)) if on_y else (lambda v: axes.c2p(v, o))
             mark = VGroup(Line(c(lo), c(hi), color=MINT if on_y else AMBER, stroke_width=11))
             for v, given in ((lo, num[0]), (hi, num[1])):
-                if abs(given) < FAR and abs(given - v) < 1e-9:
+                if abs(given) < FAR and r[0] + 1e-9 < v < r[1] - 1e-9:  # none where it runs off the axis
                     mark.add(Dot(c(v), color=MINT if on_y else AMBER, radius=0.1))
         self.play(Create(mark), run_time=max(t * 0.5, 0.4))
         if label.strip():
@@ -384,8 +395,8 @@ class TemplateScene(NarratedScene):
             box = RoundedRectangle(width=3.3, height=2.6, corner_radius=0.15, color=COLOURS[i], fill_color=COLOURS[i], fill_opacity=0.08)
             head = words(title, 30, COLOURS[i])
             head.scale(min(1, 2.9 / head.width)).move_to(box.get_top() + DOWN * 0.5)
-            inner = words(body, 32)
-            inner.scale(min(1, 2.9 / inner.width, 1.0 / inner.height)).move_to(box.get_center() + DOWN * (0.05 if mark in ("yes", "no") else 0.25))
+            inner = wrapped(body, 30, 17)
+            inner.scale(min(1, 2.9 / inner.width, 1.15 / inner.height)).move_to(box.get_center() + DOWN * (0.05 if mark in ("yes", "no") else 0.25))
             card = VGroup(box, head, inner)
             if mark in ("yes", "no"):
                 c = box.get_bottom() + UP * 0.42
