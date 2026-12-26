@@ -27,7 +27,7 @@ const busyButton = (label, fn, cls = "") => h("button", { type: "button", class:
   const b = e.currentTarget; b.disabled = true;
   try { await fn(); } catch (err) { toast(err.message); } finally { b.disabled = false; }
 } }, label);
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+const clock = (t) => { const s = Math.round(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const spoken = (step) => step.beats.reduce((n, b) => n + b.say.split(/\s+/).filter(Boolean).length, 0) / 170 * 60 + step.beats.length * 0.35;
 
 let leave = () => {}; // stops whatever the last page was doing
