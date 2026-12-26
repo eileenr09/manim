@@ -209,7 +209,7 @@ class Render:
 
     def repair(self, i, attempt, problem):
         self.studio.call("POST", f"repair/{i}", {"attempt": attempt, "problem": problem})
-        for _ in range(90):
+        for _ in range(270):
             time.sleep(5)
             r = self.studio.get(f"repair/{i}")
             if r.get("attempt") == attempt:
@@ -219,14 +219,15 @@ class Render:
     def scene(self, i):
         code, best = self.steps[i]["code"], None
         self.progress("animation", i, "drawing")
-        for n in range(MAX_REPAIRS + 1):
+        repairs = self.m.get("repairs", MAX_REPAIRS)
+        for n in range(repairs + 1):
             video, timings, problem = self.attempt(i, code, n)
             if video and (best is None or len(problem) < best[2]):
                 best = (video, timings, len(problem))
             if not problem:
                 break
             # A scene that runs but has a small layout flaw gets one try, not two.
-            if n == MAX_REPAIRS or (best and n >= 1):
+            if n == repairs or (best and n >= 1):
                 break
             self.progress("animation", i, "fixing")
             code = self.repair(i, n + 1, problem)

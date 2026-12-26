@@ -114,7 +114,7 @@ async function create() {
   }
   show(h("h1", {}, "New video"), drop, status, pick,
     h("div", { class: "field" }, h("label", { htmlFor: "prompt" }, "What should the video teach, and how?"), prompt),
-    h("div", { class: "cols" }, h("div", {}, h("label", { htmlFor: "min" }, "Length in minutes"), minutes), h("div", {}, h("label", { htmlFor: "aud" }, "Made for"), audience), h("div", {}, h("label", { htmlFor: "qual" }, "Claude quality"), quality), h("div", {}, h("label", { htmlFor: "nvoice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "nres" }, "Picture"), res)),
+    h("div", { class: "cols" }, h("div", {}, h("label", { htmlFor: "min" }, "Length in minutes"), minutes), h("div", {}, h("label", { htmlFor: "aud" }, "Made for"), audience), h("div", {}, h("label", { htmlFor: "qual" }, "Quality"), quality), h("div", {}, h("label", { htmlFor: "nvoice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "nres" }, "Picture"), res)),
     h("label", { class: "check field" }, review, "Let me review the script before the video is made"),
     h("div", { class: "field" }, busyButton("Make the video", submit), h("p", { class: "soft small", style: "margin-top:10px" }, "One click does it all: the script, the drawings and animations, the voice, and the finished MP4.")));
 }
@@ -150,7 +150,7 @@ async function video(id) {
     body.push(h("h1", {}, board?.title ?? job.section), h("p", { class: "lede" }, board?.summary ?? `From ${job.book}`));
     if (status.phase === "failed") body.push(h("div", { class: "note bad", role: "alert" }, h("p", {}, status.error),
       !board && busyButton("Try again", async () => { await api("POST", `jobs/${id}/plan`); await refresh(); }, "plain")));
-    if (status.phase === "planning") body.push(h("div", { class: "stage" }, h("h2", {}, "Reading the chapter and writing the script"), h("p", { class: "soft", style: "margin-top:8px" }, job.auto ? "Next come the drawings, the voice and the finished video. You can leave this page and come back." : "You can leave this page and come back.")));
+    if (status.phase === "planning") body.push(h("div", { class: "stage" }, h("h2", {}, "Reading the chapter and writing the script"), h("p", { class: "soft", style: "margin-top:8px" }, status.slow ? "Your Groq plan allows a little at a time, so this takes a while. You can leave this page and come back." : job.auto ? "Next come the drawings, the voice and the finished video. You can leave this page and come back." : "You can leave this page and come back.")));
     if (["writing", "queued", "rendering"].includes(status.phase)) body.push(progress(status, board));
     else if (film) body.push(player(film));
     // While the video is being made there is nothing to do; afterwards, editing is optional.
@@ -206,8 +206,8 @@ async function video(id) {
       s.beats.map((b, j) => h("div", { class: "beat" },
         h("textarea", { value: b.say, maxLength: 1500, disabled: working, "aria-label": `Step ${i + 1}, narration ${j + 1}`, oninput: (e) => { b.say = e.target.value; if (b.say.trim()) changed(); } }),
         h("textarea", { class: "show", value: b.show, maxLength: 1500, disabled: working, "aria-label": `Step ${i + 1}, picture ${j + 1}`, oninput: (e) => { b.show = e.target.value; changed(); } }))),
-      status.phase === "revising" && !status.insert && status.index === i ? h("p", { class: "note", role: "status" }, "Claude is rewriting this step.")
-        : !working && [ask("Rewrite step", "Tell Claude how to change this step", i, false),
+      status.phase === "revising" && !status.insert && status.index === i ? h("p", { class: "note", role: "status" }, "Rewriting this step.")
+        : !working && [ask("Rewrite step", "Say how to change this step", i, false),
           h("div", { class: "row" },
             i > 0 && busyButton("Move up", async () => { board.steps.splice(i - 1, 0, board.steps.splice(i, 1)[0]); await restructure(); }, "plain"),
             i < board.steps.length - 1 && busyButton("Move down", async () => { board.steps.splice(i + 1, 0, board.steps.splice(i, 1)[0]); await restructure(); }, "plain"),
@@ -217,7 +217,7 @@ async function video(id) {
     return h("div", { class: "field" }, h("h2", {}, "Storyboard, about ", length), h("p", { class: "soft" }, "Edit anything here before you make the video. Changes save as you type."),
       !["writing", "queued", "rendering"].includes(status.phase) && numberLine(board.steps, { size: (i) => spoken(board.steps[i]), onpick: (i) => document.getElementById(`step-${i}`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) }),
       steps,
-      status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, "Claude is writing a new step.")
+      status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, "Writing a new step.")
         : !working && h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, "Add a step at the end"), ask("Add step", "What should the new step teach?", board.steps.length, true))),
       !working && h("div", { class: "bar" }, h("div", {}, h("label", { htmlFor: "voice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "res" }, "Picture"), res),
         busyButton("Make the video", async () => { await save(); await api("POST", `jobs/${id}/render`, { voice: voice.value, resolution: res.value }); scrollTo(0, 0); await refresh(); })));
@@ -229,7 +229,7 @@ async function connections() {
   const c = await api("GET", "connections");
   const row = (name, s, extra) => h("div", {}, h("dt", {}, name), h("dd", {}, h("strong", { class: s.ok ? "" : "bad" }, s.ok ? "Connected. " : "Not connected. "), s.detail, extra && h("p", { class: "soft small" }, extra)));
   show(h("h1", {}, "Connections"), h("p", { class: "lede" }, "Keys live in Netlify under Project configuration, Environment variables. After you change one, redeploy the site."),
-    h("dl", {}, row("Claude", c.claude, "Writes the storyboard and the animations. ANTHROPIC_API_KEY uses your own key instead of Netlify credits."),
+    h("dl", {}, row("Writer", c.writer, "Writes the script and the animations. Uses GROQ_API_KEY, or ANTHROPIC_API_KEY if there is no Groq key. Netlify credits aren't used for this."),
       row("Renderer", c.render, "Runs Manim in your GitHub fork. Needs GITHUB_REPO and RENDER_GITHUB_TOKEN."),
       row("Voices", { ok: true, detail: `${c.voices.length} to choose from.` }, "Four are built in and free. Add OPENAI_VOICE_KEY or ELEVENLABS_API_KEY for more.")));
 }

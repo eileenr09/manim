@@ -5,7 +5,7 @@ A Netlify website that turns a textbook chapter and a prompt into a narrated Man
 1. **Choose** a PDF and a chapter. The book is read in your browser; only the chosen text is sent to your site.
 2. **Make the video.** One click runs everything: script, animations, voice and the finished MP4. Tick the review box
    to edit the script first, or change steps afterwards and make it again.
-3. Behind the scenes, Claude writes a Manim scene per step, the voice is recorded, and a GitHub Actions job in this
+3. Behind the scenes, the AI writes a Manim scene per step, the voice is recorded, and a GitHub Actions job in this
    fork renders each scene in time with the voice. Scenes that crash or have overlapping text are sent back to be fixed.
 
 Netlify hosts the site, the API calls and the finished videos. It can't run Manim, so
@@ -25,10 +25,13 @@ Netlify hosts the site, the API calls and the finished videos. It can't run Mani
 | `STUDIO_PASSWORD` | yes | The password for your site, 8 or more characters. Use a long one: it guards your API spending. |
 | `GITHUB_REPO` | yes | `your-name/manim` |
 | `RENDER_GITHUB_TOKEN` | yes | The token from step 2 |
-| `ANTHROPIC_API_KEY` | no | Your own Claude key. Without it, Netlify AI Gateway is used and billed in Netlify credits. |
+| `GROQ_API_KEY` | yes* | Your Groq key, which writes the scripts and animations. The free plan makes short videos from one section; whole chapters need Groq's Developer plan. |
+| `GROQ_MODEL` | no | Another Groq model. The default is `openai/gpt-oss-120b`. |
+| `ANTHROPIC_API_KEY` | no | *Your own Claude key, used when there is no Groq key |
+| `AI_PROVIDER` | no | `netlify` uses Claude through Netlify AI Gateway, paid with Netlify credits |
 | `OPENAI_VOICE_KEY` | no | Adds OpenAI voices |
 | `ELEVENLABS_API_KEY` | no | Adds your ElevenLabs voices |
-| `CLAUDE_MODEL` | no | Uses one specific Claude model for everything |
+| `CLAUDE_MODEL` | no | Uses one specific Claude model |
 
 The **Connections** page on the site shows what is working. Changing a variable needs a new deploy.
 
@@ -42,6 +45,6 @@ The **Connections** page on the site shows what is working. Changing a variable 
 
 ## Try it on your own computer
 
-`npm install && npm run build && npm run rehearsal` runs everything with stand-ins for Claude and GitHub.
+`npm install && npm run build && npm run rehearsal` runs everything with stand-ins for Groq and GitHub.
 Rendering in a rehearsal needs Linux, root, FFmpeg, LaTeX, and `MANIM_PYTHON`, `VOICE_PYTHON` and `VOICE_MODEL`
 set as in the workflow file.

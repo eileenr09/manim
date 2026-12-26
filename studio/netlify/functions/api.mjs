@@ -2,6 +2,8 @@
 import { HttpError, login, requireSession, signTask } from "../../server/auth.mjs";
 import * as db from "../../server/store.mjs";
 import { voices, validVoice } from "../../server/voice.mjs";
+import { provider, NO_AI } from "../../server/ai.mjs";
+import { groqModel } from "../../server/groq.mjs";
 import { githubState } from "../../server/github.mjs";
 
 export const config = { path: "/api/*", rateLimit: { windowSize: 60, windowLimit: 300, aggregateBy: ["ip", "domain"] } };
@@ -56,11 +58,12 @@ async function route(req) {
   requireSession(req);
 
   if (at === "GET connections") {
-    const own = process.env.ANTHROPIC_API_KEY, viaNetlify = own && process.env.ANTHROPIC_BASE_URL;
+    const who = provider();
     const [render, voiceList] = await Promise.all([githubState(), voices()]);
     return json({
-      claude: own ? { ok: true, detail: viaNetlify ? "Through Netlify AI Gateway (uses Netlify credits)" : "Your own Anthropic key" }
-        : { ok: false, detail: "Add ANTHROPIC_API_KEY in Netlify, or use a plan with AI Gateway." },
+      writer: who === "groq" ? { ok: true, detail: `Groq, using ${groqModel()}` }
+        : who ? { ok: true, detail: process.env.ANTHROPIC_BASE_URL ? "Claude, paid with Netlify credits" : "Claude, with your own Anthropic key" }
+        : { ok: false, detail: NO_AI },
       render, voices: voiceList,
       extraVoice: Boolean(process.env.OPENAI_VOICE_KEY || process.env.ELEVENLABS_API_KEY),
     });
@@ -69,6 +72,8 @@ async function route(req) {
     const items = await Promise.all((await db.listKeys("index/")).map((k) => db.readJson(k)));
     return json(items.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt).slice(0, 100));
   }
+  const writes = ["POST jobs", "POST jobs/:id/plan", "POST jobs/:id/revise", "POST jobs/:id/render"];
+  if (writes.includes(at) && !provider()) throw new HttpError(503, NO_AI);
   if (at === "POST jobs") {
     const b = await req.json();
     const source = text(b.source, 400000, "The chosen chapter");
@@ -121,7 +126,7 @@ async function route(req) {
     if (!Number.isInteger(b.index) || b.index < 0 || b.index > (insert ? n : n - 1)) throw new HttpError(400, "No such step.");
     if (insert && n >= 25) throw new HttpError(400, "A video can have up to 25 steps.");
     await db.setStatus(id, { phase: "revising", index: b.index, insert });
-    await task(req, { kind: "revise", id, index: b.index, insert, instruction });
+    await task(req, { kind: "revise", id, index: b.index, insert, instruction, url: siteUrl(req) });
     return json({ ok: true }, 202);
   }
   if (at === "POST jobs/:id/render") {

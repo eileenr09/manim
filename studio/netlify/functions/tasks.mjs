@@ -1,9 +1,10 @@
 // Long jobs (up to 15 minutes): planning, rewriting a step, writing the
 // animation code, making paid voices, and repairing a scene that failed.
-import { requireTask } from "../../server/auth.mjs";
+import { requireTask, signTask } from "../../server/auth.mjs";
 import * as db from "../../server/store.mjs";
 import * as ai from "../../server/ai.mjs";
 import { speak } from "../../server/voice.mjs";
+import { Later, withDeadline } from "../../server/groq.mjs";
 import { startRender } from "../../server/github.mjs";
 
 export const config = { path: "/internal/tasks", background: true };
@@ -11,13 +12,20 @@ export const config = { path: "/internal/tasks", background: true };
 export default async (req) => {
   const body = await req.text();
   requireTask(req, body);
-  const t = JSON.parse(body);
-  try { await tasks[t.kind](t); } catch (e) {
+  let t = JSON.parse(body);
+  try { await withDeadline(12 * 60000, () => tasks[t.kind](t)); } catch (e) {
+    if (e.during) t = { ...e.during, hops: 0 }; // it had moved on from planning to rendering
+    if (e instanceof Later && (t.hops ?? 0) < 8) {
+      // Out of time while waiting for the AI service: go on in a new run.
+      const next = JSON.stringify({ ...t, hops: (t.hops ?? 0) + 1 });
+      const r = await fetch(`${t.url}/internal/tasks`, { method: "POST", body: next, headers: { "content-type": "application/json", "x-studio-task": signTask(next) } });
+      if (r.ok) return;
+    }
     console.error(t.kind, e);
     if (t.kind === "repair") return db.writeJson(`jobs/${t.id}/repair/${t.index}`, { attempt: t.attempt, failed: true });
     if (t.kind === "render" && !(await current(t))) return;
-    const known = e.status === 401 ? "The Claude API key was rejected." : e.status === 429 ? "The Claude API limit was reached. Wait a minute and try again."
-      : e.status === 402 ? "You're out of Netlify AI credits." : e.status ? `The Claude API answered with an error (${e.status}). Please try again.` : e.message;
+    const known = e.status === 401 ? "The API key was rejected." : e.status === 429 ? "The API limit was reached. Wait a minute and try again."
+      : e.status === 402 ? "You're out of Netlify AI credits." : e.status ? `The AI service answered with an error (${e.status}). Please try again.` : e instanceof Later ? "This took too long on your current AI plan. Try a shorter video." : e.message;
     await db.setStatus(t.id, { phase: "failed", error: known });
   }
 };
@@ -30,9 +38,18 @@ async function pool(items, size, fn) {
 }
 
 const tasks = {
-  async plan({ id, url }) {
+  async plan(t) {
+    const { id, url } = t;
     const job = await db.getJob(id);
-    job.storyboard = await ai.writeStoryboard(job, await db.readText(`jobs/${id}/source`));
+    job.storyboard = await ai.writeStoryboard(job, await db.readText(`jobs/${id}/source`), async (name, make) => {
+      const key = `jobs/${id}/draft/${name}`, saved = await db.readJson(key);
+      if (saved) return saved;
+      const fresh = await make();
+      await db.writeJson(key, fresh);
+      await db.setStatus(id, { phase: "planning", slow: true });
+      return fresh;
+    });
+    for (const k of await db.listKeys(`jobs/${id}/draft/`)) await db.remove(k);
     await db.saveJob(job);
     await db.writeJson(`index/${id}`, { id, title: job.storyboard.title, createdAt: job.createdAt });
     if (!job.auto) return db.setStatus(id, { phase: "ready" });
@@ -40,7 +57,8 @@ const tasks = {
     job.renderId = db.newId();
     await db.saveJob(job);
     await db.setStatus(id, { phase: "writing", renderId: job.renderId, done: 0, total: job.storyboard.steps.length });
-    await tasks.render({ id, renderId: job.renderId, url });
+    const next = { kind: "render", id, renderId: job.renderId, url };
+    try { await tasks.render(next); } catch (e) { e.during = next; throw e; }
   },
   async revise({ id, index, insert, instruction }) {
     const job = await db.getJob(id);
@@ -53,8 +71,8 @@ const tasks = {
   async render(t) {
     const job = await db.getJob(t.id), { steps } = job.storyboard;
     let done = 0;
-    const manifest = new Array(steps.length);
-    await pool(steps, 3, async (step, i) => {
+    const manifest = new Array(steps.length), small = await ai.smallPlan();
+    await pool(steps, small ? 1 : 3, async (step, i) => {
       if (!(await current(t))) return;
       // Unchanged steps keep the animation that already worked.
       const key = `jobs/${t.id}/scenes/${db.sha(JSON.stringify([step, job.quality]))}`;
@@ -75,7 +93,7 @@ const tasks = {
     });
     if (!(await current(t))) return;
     for (const k of await db.listKeys(`jobs/${t.id}/repair/`)) await db.remove(k);
-    await db.writeJson(`jobs/${t.id}/manifest`, { renderId: t.renderId, voice: job.voice, resolution: job.resolution, steps: manifest });
+    await db.writeJson(`jobs/${t.id}/manifest`, { renderId: t.renderId, voice: job.voice, resolution: job.resolution, steps: manifest, repairs: ai.provider() === "groq" && !small ? 4 : 2 });
     await db.setStatus(t.id, { phase: "queued", renderId: t.renderId });
     await startRender({ job_id: t.id, render_id: t.renderId, studio_url: t.url });
   },

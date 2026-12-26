@@ -45,7 +45,7 @@ async function route(req, id, renderId, at, arg) {
   }
   if (at === "POST repair") {
     const index = num(arg, manifest.steps.length), b = await req.json();
-    const body = JSON.stringify({ kind: "repair", id, renderId, index, attempt: Number(b.attempt), problem: String(b.problem).slice(-6000) });
+    const body = JSON.stringify({ kind: "repair", id, renderId, index, attempt: Number(b.attempt), problem: String(b.problem).slice(-3500), url: siteUrl(req) });
     const r = await fetch(`${siteUrl(req)}/internal/tasks`, { method: "POST", body, headers: { "content-type": "application/json", "x-studio-task": signTask(body) } });
     if (!r.ok) throw new HttpError(502, "Repair didn't start");
     return ok();

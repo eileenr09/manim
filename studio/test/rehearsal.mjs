@@ -1,4 +1,4 @@
-// Runs the whole studio on this computer with stand-ins for Claude and GitHub.
+// Runs the whole studio on this computer with stand-ins for Groq and GitHub.
 // node test/rehearsal.mjs   then open http://localhost:8899 (password: rehearsal)
 import http from "node:http";
 import { spawn } from "node:child_process";
@@ -16,7 +16,7 @@ const edge = "http://localhost:8971";
 Object.assign(process.env, {
   NETLIFY_BLOBS_CONTEXT: Buffer.from(JSON.stringify({ siteID: "s", token: "t", edgeURL: edge, uncachedEdgeURL: edge })).toString("base64"),
   STUDIO_PASSWORD: "rehearsal", GITHUB_REPO: repo, RENDER_GITHUB_TOKEN: "x", URL: site,
-  ANTHROPIC_API_KEY: "x", ANTHROPIC_BASE_URL: `${site}/fake-claude`,
+  GROQ_API_KEY: "x", GROQ_BASE_URL: `${site}/fake-groq`,
 });
 
 const { publicKey, privateKey } = await jose.generateKeyPair("RS256");
@@ -38,14 +38,23 @@ function render(inputs) {
   p.on("exit", (c) => console.log("render job ended", c));
 }
 
-function claude(body) {
-  const ask = body.messages[0].content, props = body.output_config.format.schema.properties;
-  const out = props.steps ? board : props.code ? { code: scene(ask) } : revised;
-  const ev = (t, d) => `event: ${t}\ndata: ${JSON.stringify({ type: t, ...d })}\n\n`;
-  return ev("message_start", { message: { id: "m", type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } })
-    + ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } })
-    + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: JSON.stringify(out) } })
-    + ev("content_block_stop", { index: 0 }) + ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } }) + ev("message_stop", {});
+// A stand-in for Groq that enforces a per-minute token limit (time runs 20x faster).
+const LIMIT = Number(process.env.FAKE_GROQ_LIMIT || 250000);
+let spent = [], calls = 0;
+function groq(body) {
+  calls++;
+  const size = Math.ceil(JSON.stringify(body.messages).length / 4) + body.max_completion_tokens, now = Date.now();
+  const head = { "x-ratelimit-limit-tokens": String(LIMIT) };
+  if (size > LIMIT) return Response.json({ error: { message: "Request too large" } }, { status: 413, headers: head });
+  spent = spent.filter((s) => now - s.at < 3000);
+  if (spent.reduce((n, s) => n + s.size, 0) + size > LIMIT) return Response.json({ error: { message: "Rate limit reached: tokens per minute (TPM)" } }, { status: 429, headers: { ...head, "retry-after": "1" } });
+  spent.push({ at: now, size });
+  const ask = body.messages.at(-1).content, props = body.response_format?.json_schema.schema.properties;
+  if (body.response_format && !body.response_format.json_schema.strict) throw new Error("not strict");
+  const n = Number(/Write step (\d+) only/.exec(ask)?.[1]);
+  const out = !props ? "ok" : props.notes ? { notes: "A note. ".repeat(60) } : props.code ? { code: scene(ask) } : props.steps ? board : n ? board.steps[n - 1] : revised;
+  console.log("groq", calls, props ? Object.keys(props).join() : "probe", size, body.reasoning_effort);
+  return Response.json({ choices: [{ finish_reason: "stop", message: { content: typeof out === "string" ? out : JSON.stringify(out).replace("one single", "one\u202fsingle") } }] }, { headers: head });
 }
 
 const [api, tasks, worker] = await Promise.all(["api", "tasks", "worker"].map((f) => import(`../netlify/functions/${f}.mjs`)));
@@ -56,7 +65,7 @@ http.createServer(async (rq, rs) => {
   const body = Buffer.concat(chunks), url = new URL(rq.url, site), p = url.pathname;
   const send = async (r) => { rs.writeHead(r.status, Object.fromEntries(r.headers)); rs.end(Buffer.from(await r.arrayBuffer())); };
   const req = () => new Request(url, { method: rq.method, headers: rq.headers, body: body.length ? body : undefined });
-  if (p.startsWith("/fake-claude")) { rs.writeHead(200, { "content-type": "text/event-stream" }); return setTimeout(() => rs.end(claude(JSON.parse(body))), 1200); }
+  if (p.startsWith("/fake-groq")) { await new Promise((r) => setTimeout(r, 400)); return send(groq(JSON.parse(body))); }
   if (p === "/fake-identity") {
     const value = await new jose.SignJWT({ repository: repo, workflow_ref: `${repo}/.github/workflows/render-video.yml@refs/heads/main` })
       .setProtectedHeader({ alg: "RS256", kid: "k" }).setIssuer("https://token.actions.githubusercontent.com").setAudience(url.searchParams.get("audience")).setIssuedAt().setExpirationTime("5m").sign(privateKey);
