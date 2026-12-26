@@ -24,7 +24,7 @@ export default async (req) => {
     console.error(t.kind, e);
     if (t.kind === "repair") return db.writeJson(`jobs/${t.id}/repair/${t.index}`, { attempt: t.attempt, failed: true });
     if (t.kind === "render" && !(await current(t))) return;
-    const known = e.status === 401 ? "The API key was rejected." : e.status === 429 ? "The API limit was reached. Wait a minute and try again."
+    const known = /credit balance/i.test(e.message) ? "Your Claude API account is out of credit. Add some at platform.claude.com, then try again." : e.status === 401 ? "The API key was rejected." : e.status === 429 ? "The API limit was reached. Wait a minute and try again."
       : e.status === 402 ? "You're out of Netlify AI credits." : e.status ? `The AI service answered with an error (${e.status}). Please try again.` : e instanceof Later ? "This took too long on your current AI plan. Try a shorter video." : e.message;
     await db.setStatus(t.id, { phase: "failed", error: known });
   }

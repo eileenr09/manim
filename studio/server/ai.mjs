@@ -2,14 +2,16 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { askGroq, isSmall } from "./groq.mjs";
 
-// Groq is used whenever its key is set. Claude needs your own Anthropic key.
+// Your own Claude key comes first, then Groq. CLAUDE_API_KEY has its own name so
+// that it can't be mixed up with the key Netlify's AI Gateway adds by itself.
 // Netlify's AI Gateway, which spends Netlify credits, is used only on request.
 export function provider() {
+  if (process.env.CLAUDE_API_KEY) return "claude";
   if (process.env.GROQ_API_KEY) return "groq";
   if (process.env.ANTHROPIC_API_KEY && (!process.env.ANTHROPIC_BASE_URL || process.env.AI_PROVIDER === "netlify")) return "claude";
   return null;
 }
-export const NO_AI = "Add GROQ_API_KEY in Netlify, then redeploy.";
+export const NO_AI = "Add CLAUDE_API_KEY or GROQ_API_KEY in Netlify, then redeploy.";
 export const smallPlan = async () => provider() === "groq" && isSmall();
 
 let client;
@@ -17,7 +19,9 @@ async function ask(q) {
   const who = provider();
   if (!who) throw new Error(NO_AI);
   if (who === "groq") return askGroq(q);
-  client ??= new Anthropic({ maxRetries: 5 });
+  client ??= new Anthropic(process.env.CLAUDE_API_KEY
+    ? { apiKey: process.env.CLAUDE_API_KEY.trim(), baseURL: process.env.CLAUDE_BASE_URL || "https://api.anthropic.com", maxRetries: 5 }
+    : { maxRetries: 5 });
   const msg = await client.messages.stream({
     model: process.env.CLAUDE_MODEL || (q.best ? "claude-opus-5-6" : "claude-sonnet-5-6"), max_tokens: q.maxTokens, system: q.system,
     messages: [{ role: "user", content: q.user }],

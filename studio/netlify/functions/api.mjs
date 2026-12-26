@@ -62,7 +62,7 @@ async function route(req) {
     const [render, voiceList] = await Promise.all([githubState(), voices()]);
     return json({
       writer: who === "groq" ? { ok: true, detail: `Groq, using ${groqModel()}`, perMinute: await perMinute().catch(() => 0) }
-        : who ? { ok: true, detail: process.env.ANTHROPIC_BASE_URL ? "Claude, paid with Netlify credits" : "Claude, with your own Anthropic key" }
+        : who ? { ok: true, detail: !process.env.CLAUDE_API_KEY && process.env.ANTHROPIC_BASE_URL ? "Claude, paid with Netlify credits" : "Claude, with your own Anthropic key" }
         : { ok: false, detail: NO_AI },
       render, voices: voiceList,
       extraVoice: Boolean(process.env.OPENAI_VOICE_KEY || process.env.ELEVENLABS_API_KEY),

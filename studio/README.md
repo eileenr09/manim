@@ -25,9 +25,9 @@ Netlify hosts the site, the API calls and the finished videos. It can't run Mani
 | `STUDIO_PASSWORD` | yes | The password for your site, 8 or more characters. Use a long one: it guards your API spending. |
 | `GITHUB_REPO` | yes | `your-name/manim` |
 | `RENDER_GITHUB_TOKEN` | yes | The token from step 2 |
-| `GROQ_API_KEY` | yes* | Your Groq key, which writes the scripts and animations. The free plan makes short videos from one section; whole chapters need Groq's Developer plan. |
+| `CLAUDE_API_KEY` | yes* | Your own Claude API key, billed by Anthropic. Used first when it is set. |
+| `GROQ_API_KEY` | yes* | *Or your Groq key, which writes the scripts and animations. The free plan makes short videos from one section; whole chapters need Groq's Developer plan. |
 | `GROQ_MODEL` | no | Another Groq model. The default is `openai/gpt-oss-120b`. |
-| `ANTHROPIC_API_KEY` | no | *Your own Claude key, used when there is no Groq key |
 | `AI_PROVIDER` | no | `netlify` uses Claude through Netlify AI Gateway, paid with Netlify credits |
 | `OPENAI_VOICE_KEY` | no | Adds OpenAI voices |
 | `ELEVENLABS_API_KEY` | no | Adds your ElevenLabs voices |

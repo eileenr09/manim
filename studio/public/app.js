@@ -229,7 +229,7 @@ async function connections() {
   const c = await api("GET", "connections");
   const row = (name, s, extra) => h("div", {}, h("dt", {}, name), h("dd", {}, h("strong", { class: s.ok ? "" : "bad" }, s.ok ? "Connected. " : "Not connected. "), s.detail, extra && h("p", { class: "soft small" }, extra)));
   show(h("h1", {}, "Connections"), h("p", { class: "lede" }, "Keys live in Netlify under Project configuration, Environment variables. After you change one, redeploy the site."),
-    h("dl", {}, row("Writer", c.writer, "Writes the script and the animations. Uses GROQ_API_KEY, or ANTHROPIC_API_KEY if there is no Groq key. Netlify credits aren't used for this."),
+    h("dl", {}, row("Writer", c.writer, "Writes the script and the animations. Uses CLAUDE_API_KEY, or GROQ_API_KEY if there is no Claude key. Netlify credits aren't used for this."),
       row("Renderer", c.render, "Runs Manim in your GitHub fork. Needs GITHUB_REPO and RENDER_GITHUB_TOKEN."),
       row("Voices", { ok: true, detail: `${c.voices.length} to choose from.` }, "Four are built in and free. Add OPENAI_VOICE_KEY or ELEVENLABS_API_KEY for more.")));
 }
