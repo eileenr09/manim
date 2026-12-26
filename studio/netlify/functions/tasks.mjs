@@ -102,6 +102,7 @@ const tasks = {
     const job = await db.getJob(id), m = await db.readJson(`jobs/${id}/manifest`);
     const { key } = m.steps[index];
     const { code } = await db.readJson(key);
+    await db.writeJson(`jobs/${id}/trouble/${index}-${attempt}`, { index, attempt, problem, code });
     const fixed = await ai.repairScene(job, job.storyboard.steps[index], code, problem);
     await db.writeJson(key, { code: fixed });
     await db.writeJson(`jobs/${id}/repair/${index}`, { attempt });

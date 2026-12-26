@@ -58,14 +58,18 @@ const plain = (v) => typeof v === "string"
   ? v.replace(/[\u2010\u2011]/g, "-").replace(/[\u00a0\u2007\u2009\u202f]/g, " ").replace(/[\u200b\ufeff]/g, "")
   : Array.isArray(v) ? v.map(plain) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v;
 
-export async function askGroq({ best, system, user, schema, maxTokens }) {
+// "Best" quality uses a stronger, dearer model for the animations.
+const bestModel = () => process.env.GROQ_BEST_MODEL || "qwen/qwen3.8-27b";
+
+export async function askGroq({ best, code, system, user, schema, maxTokens }) {
   const limit = await perMinute(), used = tokens(system + user + JSON.stringify(schema));
-  const room = Math.min(maxTokens, 60000, 128000 - used, Math.floor(limit * 0.96) - used);
+  const model = best && code && limit >= 60000 ? bestModel() : groqModel(), oss = model.includes("gpt-oss");
+  const room = Math.min(maxTokens, oss ? 60000 : 16384, 128000 - used, Math.floor(limit * 0.96) - used);
   if (room < 1200) throw new Error("That's too much for your Groq plan's per-minute limit. Pick a shorter section, or move to Groq's Developer plan.");
-  let effort = limit < 60000 ? "low" : best ? "high" : "medium";
+  let effort = limit < 60000 ? "low" : code && oss ? "high" : "medium";
   for (let go = 0; go < 3; go++) {
     const { data } = await post({
-      model: groqModel(), max_completion_tokens: room, reasoning_effort: effort,
+      model, max_completion_tokens: room, reasoning_effort: effort, ...(oss ? {} : { reasoning_format: "hidden" }),
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } },
     });

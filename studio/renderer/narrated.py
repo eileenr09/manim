@@ -24,6 +24,10 @@ Text.set_default(font=FONT, color=INK)
 MathTex.set_default(color=INK)
 Tex.set_default(color=INK)
 
+# Parts of the frame: centre x, centre y, width, height. The heading sits above.
+_ZONES = {"left": (-3.5, 0.1, 6.3, 4.9), "right": (3.5, 0.1, 6.3, 4.9),
+          "full": (0, 0.1, 13.2, 4.9), "bottom": (0, -3.15, 13, 1.0)}
+
 _LABELS = (Text, MarkupText, MathTex, Tex, DecimalNumber)
 
 
@@ -73,7 +77,50 @@ class _Narration:
         t = Text(text, font_size=40, weight=BOLD)
         if t.width > 12.4:
             t.scale_to_fit_width(12.4)
-        return t.to_edge(UP, buff=0.45)
+        self._heading = t.to_edge(UP, buff=0.45)
+        return t
+
+    def _others(self, zone=None, keep=()):
+        """What is on screen in a zone (or anywhere), apart from the heading."""
+        family = {id(m) for k in (*keep, getattr(self, "_heading", None)) if k for m in k.get_family()}
+        out = []
+        for m in list(self.mobjects):
+            if id(m) in family or not m.family_members_with_points():
+                continue
+            if zone:
+                cx, cy, w, h = _ZONES[zone]
+                if (min(m.get_right()[0], cx + w / 2) - max(m.get_left()[0], cx - w / 2) < min(0.25, m.width * 0.4)
+                        or min(m.get_top()[1], cy + h / 2) - max(m.get_bottom()[1], cy - h / 2) < min(0.1, m.height * 0.4)):
+                    continue
+            out.append(m)
+        return out
+
+    def show(self, zone, mobject, run_time=1.5):
+        """Put a picture in a zone: fit it, fade out what was there, draw it."""
+        cx, cy, w, h = _ZONES[zone]
+        s = min(w / max(mobject.width, 1e-6), h / max(mobject.height, 1e-6))
+        if s < 1:
+            mobject.scale(s)
+        elif s > 1.7 and not isinstance(mobject, _LABELS):
+            mobject.scale(min(s * 0.7, 1.6))
+        mobject.move_to([cx, cy, 0])
+        old = self._others(zone, keep=(mobject,))
+        if old:
+            for m in old:
+                m.clear_updaters()
+            self.play(*[FadeOut(m) for m in old], run_time=run_time * 0.25)
+            run_time *= 0.75
+        how = Write if isinstance(mobject, _LABELS) else Create
+        self.play(how(mobject), run_time=run_time)
+        return mobject
+
+    def clear_stage(self, run_time=0.5):
+        """Fade out everything except the heading."""
+        old = self._others()
+        for m in old:
+            m.clear_updaters()
+        if old:
+            self.play(*[FadeOut(m) for m in old], run_time=run_time)
 
     def fit(self, mobject, width=12, height=5.4):
         s = min(1, width / max(mobject.width, 1e-6), height / max(mobject.height, 1e-6))
@@ -98,11 +145,41 @@ class _Narration:
                 stack.extend(m.submobjects)
         return out
 
+    def _is_text(self, name):
+        stack = list(self.mobjects)
+        while stack:
+            m = stack.pop()
+            if isinstance(m, (Text, MarkupText)) and str(getattr(m, "text", ""))[:50] == name:
+                return True
+            stack.extend(m.submobjects)
+        return False
+
+    def _boxes(self):
+        out, stack = [], list(self.mobjects)
+        while stack:
+            m = stack.pop()
+            if isinstance(m, _LABELS):
+                continue
+            if isinstance(m, Rectangle) and not isinstance(m, SurroundingRectangle) and m.width > 0.6 and m.height > 0.4:
+                out.append(m)
+            stack.extend(m.submobjects)
+        return out
+
     def _check_layout(self, i):
         labels = self._labels()
         for name, x0, x1, y0, y1 in labels:
             if x0 < -7.05 or x1 > 7.05 or y0 < -3.95 or y1 > 3.95:
                 self._issues.append(f"End of beat {i}: “{name}” runs off the edge of the frame")
+            if "\\" in name and self._is_text(name):
+                self._issues.append(f"End of beat {i}: Text(“{name}”) shows raw LaTeX. Use MathTex for maths")
+            if y1 - y0 < 0.13 and x1 - x0 > 0.3:
+                self._issues.append(f"End of beat {i}: “{name}” is too small to read")
+        for m in self._boxes():
+            bx0, bx1, by0, by1 = m.get_left()[0], m.get_right()[0], m.get_bottom()[1], m.get_top()[1]
+            for name, x0, x1, y0, y1 in labels:
+                w, h = min(x1, bx1) - max(x0, bx0), min(y1, by1) - max(y0, by0)
+                if w > 0.08 and h > 0.05 and w * h < 0.85 * (x1 - x0) * (y1 - y0):
+                    self._issues.append(f"End of beat {i}: “{name}” sits across the edge of a box")
         for a in range(len(labels)):
             for b in range(a):
                 A, B = labels[a], labels[b]

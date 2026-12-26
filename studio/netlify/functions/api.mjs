@@ -3,7 +3,7 @@ import { HttpError, login, requireSession, signTask } from "../../server/auth.mj
 import * as db from "../../server/store.mjs";
 import { voices, validVoice } from "../../server/voice.mjs";
 import { provider, NO_AI } from "../../server/ai.mjs";
-import { groqModel } from "../../server/groq.mjs";
+import { groqModel, perMinute } from "../../server/groq.mjs";
 import { githubState } from "../../server/github.mjs";
 
 export const config = { path: "/api/*", rateLimit: { windowSize: 60, windowLimit: 300, aggregateBy: ["ip", "domain"] } };
@@ -61,7 +61,7 @@ async function route(req) {
     const who = provider();
     const [render, voiceList] = await Promise.all([githubState(), voices()]);
     return json({
-      writer: who === "groq" ? { ok: true, detail: `Groq, using ${groqModel()}` }
+      writer: who === "groq" ? { ok: true, detail: `Groq, using ${groqModel()}`, perMinute: await perMinute().catch(() => 0) }
         : who ? { ok: true, detail: process.env.ANTHROPIC_BASE_URL ? "Claude, paid with Netlify credits" : "Claude, with your own Anthropic key" }
         : { ok: false, detail: NO_AI },
       render, voices: voiceList,
@@ -101,6 +101,8 @@ async function route(req) {
     const [job, status, video] = await Promise.all([db.getJob(id), db.getStatus(id), db.readJson(`jobs/${id}/video`)]);
     return json({ job, status, video });
   }
+  if (at === "GET jobs/:id/trouble") // what went wrong in scenes that needed fixing
+    return json(await Promise.all((await db.listKeys(`jobs/${id}/trouble/`)).map((k) => db.readJson(k))));
   if (at === "DELETE jobs/:id") {
     await db.remove(`index/${id}`);
     for (const k of await db.listKeys(`jobs/${id}/`)) await db.remove(k);

@@ -222,12 +222,12 @@ class Render:
         repairs = self.m.get("repairs", MAX_REPAIRS)
         for n in range(repairs + 1):
             video, timings, problem = self.attempt(i, code, n)
-            if video and (best is None or len(problem) < best[2]):
-                best = (video, timings, len(problem))
+            if video and (best is None or problem.count("\n") + bool(problem) < best[2]):
+                best = (video, timings, problem.count("\n") + bool(problem))
             if not problem:
                 break
             # A scene that runs but has a small layout flaw gets one try, not two.
-            if n == repairs or (best and n >= 1):
+            if n == repairs or (best and n >= (3 if repairs > 2 else 1)):
                 break
             self.progress("animation", i, "fixing")
             code = self.repair(i, n + 1, problem)
