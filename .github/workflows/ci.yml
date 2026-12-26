@@ -16,6 +16,7 @@ on:
 
 jobs:
   test:
+    if: github.repository == 'ManimCommunity/manim'
     runs-on: ${{ matrix.os }}
     env:
       DISPLAY: :0

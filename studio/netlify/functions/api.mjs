@@ -1,0 +1,168 @@
+// Everything the website calls. Long work is handed to tasks.mjs.
+import { HttpError, login, requireSession, signTask } from "../../lib/auth.mjs";
+import * as db from "../../lib/store.mjs";
+import { voices, validVoice } from "../../lib/voice.mjs";
+import { githubState } from "../../lib/github.mjs";
+
+export const config = { path: "/api/*", rateLimit: { windowSize: 60, windowLimit: 300, aggregateBy: ["ip", "domain"] } };
+export const siteUrl = (req) => (process.env.URL || new URL(req.url).origin).replace(/\/$/, "");
+
+const json = (v, status = 200, headers = {}) => Response.json(v, { status, headers: { "cache-control": "no-store", ...headers } });
+const text = (v, max, name) => {
+  if (typeof v !== "string") throw new HttpError(400, `${name} is missing.`);
+  if (v.length > max) throw new HttpError(400, `${name} is too long.`);
+  return v.trim();
+};
+
+async function task(req, payload) {
+  const body = JSON.stringify(payload);
+  const r = await fetch(`${siteUrl(req)}/internal/tasks`, { method: "POST", body, headers: { "content-type": "application/json", "x-studio-task": signTask(body) } });
+  if (!r.ok) {
+    await db.setStatus(payload.id, { phase: "failed", error: "The background worker didn't start. Please try again." });
+    throw new HttpError(502, "The background worker didn't start. Please try again.");
+  }
+}
+async function idle(id) {
+  const s = await db.getStatus(id);
+  if (db.isBusy(s)) throw new HttpError(409, "This video is still being worked on.");
+}
+function checkBoard(b) {
+  if (!Array.isArray(b?.steps) || !b.steps.length || b.steps.length > 25) throw new HttpError(400, "A video needs 1 to 25 steps.");
+  return {
+    title: text(b.title, 200, "Title"), summary: text(b.summary ?? "", 2000, "Summary"),
+    steps: b.steps.map((s) => {
+      if (!Array.isArray(s.beats) || !s.beats.length || s.beats.length > 12) throw new HttpError(400, "Every step needs some narration.");
+      const beats = s.beats.map((x) => ({ say: text(x.say, 1500, "Narration"), show: text(x.show ?? "", 1500, "Picture") }));
+      if (beats.some((x) => !x.say)) throw new HttpError(400, "Narration can't be empty.");
+      return { title: text(s.title, 200, "Step title"), concept: text(s.concept ?? "", 1000, "Idea"), beats };
+    }),
+  };
+}
+
+export default async (req) => {
+  try { return await route(req); } catch (e) {
+    if (!(e instanceof HttpError)) console.error(e);
+    return json({ error: e instanceof HttpError ? e.message : "Something went wrong. Please try again." }, e.status ?? 500);
+  }
+};
+
+async function route(req) {
+  const parts = new URL(req.url).pathname.split("/").filter(Boolean).slice(1);
+  const at = `${req.method} ${parts.map((p, i) => (parts[0] === "jobs" && i === 1 ? ":id" : p)).join("/")}`;
+  if (at === "POST login") return json({ ok: true }, 200, { "set-cookie": login((await req.json()).password) });
+  requireSession(req);
+
+  if (at === "GET connections") {
+    const own = process.env.ANTHROPIC_API_KEY, viaNetlify = own && process.env.ANTHROPIC_BASE_URL;
+    const [render, voiceList] = await Promise.all([githubState(), voices()]);
+    return json({
+      claude: own ? { ok: true, detail: viaNetlify ? "Through Netlify AI Gateway (uses Netlify credits)" : "Your own Anthropic key" }
+        : { ok: false, detail: "Add ANTHROPIC_API_KEY in Netlify, or use a plan with AI Gateway." },
+      render, voices: voiceList,
+      extraVoice: Boolean(process.env.OPENAI_VOICE_KEY || process.env.ELEVENLABS_API_KEY),
+    });
+  }
+  if (at === "GET jobs") {
+    const items = await Promise.all((await db.listKeys("index/")).map((k) => db.readJson(k)));
+    return json(items.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt).slice(0, 100));
+  }
+  if (at === "POST jobs") {
+    const b = await req.json();
+    const source = text(b.source, 400000, "The chosen chapter");
+    if (source.length < 200) throw new HttpError(400, "There's too little text in that selection to teach from.");
+    const job = {
+      id: db.newId(), createdAt: Date.now(),
+      book: text(b.book ?? "", 300, "Book name"), section: text(b.section ?? "", 300, "Section"),
+      prompt: text(b.prompt ?? "", 4000, "Prompt"),
+      minutes: Math.max(1, Math.min(12, Number(b.minutes) || 4)),
+      audience: ["beginner", "student", "advanced"].includes(b.audience) ? b.audience : "student",
+      quality: b.quality === "best" ? "best" : "balanced", storyboard: null,
+    };
+    await db.writeText(`jobs/${job.id}/source`, source);
+    await db.saveJob(job);
+    await db.writeJson(`index/${job.id}`, { id: job.id, title: job.section || job.book || "Untitled", createdAt: job.createdAt });
+    await db.setStatus(job.id, { phase: "planning" });
+    await task(req, { kind: "plan", id: job.id });
+    return json({ id: job.id }, 201);
+  }
+  if (parts[0] !== "jobs" || !parts[1]) throw new HttpError(404, "Not found");
+  const id = db.checkId(parts[1]);
+
+  if (at === "GET jobs/:id") {
+    const [job, status, video] = await Promise.all([db.getJob(id), db.getStatus(id), db.readJson(`jobs/${id}/video`)]);
+    return json({ job, status, video });
+  }
+  if (at === "DELETE jobs/:id") {
+    await db.remove(`index/${id}`);
+    for (const k of await db.listKeys(`jobs/${id}/`)) await db.remove(k);
+    return json({ ok: true });
+  }
+  if (at === "PUT jobs/:id/storyboard") {
+    const job = await db.getJob(id); await idle(id);
+    job.storyboard = checkBoard(await req.json());
+    await db.saveJob(job);
+    return json({ ok: true });
+  }
+  if (at === "POST jobs/:id/plan") {
+    await db.getJob(id); await idle(id);
+    await db.setStatus(id, { phase: "planning" });
+    await task(req, { kind: "plan", id });
+    return json({ ok: true }, 202);
+  }
+  if (at === "POST jobs/:id/revise") {
+    const job = await db.getJob(id); await idle(id);
+    const b = await req.json(), n = job.storyboard?.steps.length ?? 0, insert = Boolean(b.insert);
+    const instruction = text(b.instruction, 2000, "Your instruction");
+    if (!instruction) throw new HttpError(400, "Say what this step should do.");
+    if (!Number.isInteger(b.index) || b.index < 0 || b.index > (insert ? n : n - 1)) throw new HttpError(400, "No such step.");
+    if (insert && n >= 25) throw new HttpError(400, "A video can have up to 25 steps.");
+    await db.setStatus(id, { phase: "revising", index: b.index, insert });
+    await task(req, { kind: "revise", id, index: b.index, insert, instruction });
+    return json({ ok: true }, 202);
+  }
+  if (at === "POST jobs/:id/render") {
+    const job = await db.getJob(id); await idle(id);
+    if (!job.storyboard) throw new HttpError(400, "There's no storyboard yet.");
+    const b = await req.json();
+    if (!validVoice(b.voice)) throw new HttpError(400, "Pick a voice.");
+    Object.assign(job, { voice: b.voice, resolution: b.resolution === "720" ? "720" : "1080", renderId: db.newId() });
+    await db.saveJob(job);
+    await db.setStatus(id, { phase: "writing", renderId: job.renderId, done: 0, total: job.storyboard.steps.length });
+    await task(req, { kind: "render", id, renderId: job.renderId, url: siteUrl(req) });
+    return json({ ok: true }, 202);
+  }
+  if (at === "POST jobs/:id/cancel") {
+    const job = await db.getJob(id);
+    job.renderId = null; // the running render notices this and stops
+    await db.saveJob(job);
+    await db.setStatus(id, { phase: "ready" });
+    return json({ ok: true });
+  }
+  if (at === "GET jobs/:id/captions.vtt") {
+    const v = await db.readText(`jobs/${id}/captions`);
+    if (v == null) throw new HttpError(404, "Not found");
+    return new Response(v, { headers: { "content-type": "text/vtt; charset=utf-8", "cache-control": "private, no-store" } });
+  }
+  if (at === "GET jobs/:id/video.mp4") return video(req, id);
+  throw new HttpError(404, "Not found");
+}
+
+// The MP4 is stored in pieces and served one piece per range request, which
+// keeps every response well inside Netlify's response size limit.
+async function video(req, id) {
+  const v = await db.readJson(`jobs/${id}/video`);
+  if (!v) throw new HttpError(404, "Not found");
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") ?? "bytes=0-");
+  let start = 0, end = v.size - 1;
+  if (m && m[1]) { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); }
+  else if (m && m[2]) start = Math.max(0, v.size - Number(m[2]));
+  if (start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${v.size}` } });
+  const n = Math.floor(start / v.chunk);
+  end = Math.min(end, (n + 1) * v.chunk - 1);
+  const piece = await db.readBytes(`jobs/${id}/video-${v.renderId}/${n}`);
+  if (!piece) throw new HttpError(404, "Not found");
+  return new Response(piece.slice(start - n * v.chunk, end - n * v.chunk + 1), {
+    status: 206,
+    headers: { "content-type": "video/mp4", "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${v.size}`, "cache-control": "private, no-store" },
+  });
+}

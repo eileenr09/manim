@@ -7,6 +7,7 @@ on:
 
 jobs:
   validate:
+    if: github.repository == 'ManimCommunity/manim'
     name: "validate"
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,77 @@
+name: Render video
+run-name: Render ${{ inputs.job_id }}
+
+# Started by the Chapter Studio website (see studio/README.md).
+on:
+  workflow_dispatch:
+    inputs:
+      job_id: { required: true, type: string, description: Set by the website }
+      render_id: { required: true, type: string, description: Set by the website }
+      studio_url: { required: true, type: string, description: Address of your Netlify site }
+
+permissions:
+  contents: read
+  id-token: write # proves to the website which repository and workflow this is
+
+concurrency:
+  group: render-${{ inputs.job_id }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      RENDER_ID: ${{ inputs.render_id }}
+      STUDIO_URL: ${{ inputs.studio_url }}
+      UV_PROJECT_ENVIRONMENT: /opt/studio/manim
+      MANIM_PYTHON: /opt/studio/manim/bin/python
+      VOICE_PYTHON: /opt/studio/voice-env/bin/python
+      VOICE_MODEL: /opt/studio/voice
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Install LaTeX, FFmpeg and graphics libraries
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update -qq
+          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends \
+            ffmpeg dvisvgm fonts-dejavu pkg-config libcairo2-dev libpango1.0-dev python3-dev build-essential \
+            texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science cm-super-minimal
+          sudo mkdir -p /opt/studio/voice && sudo chown -R "$USER" /opt/studio
+
+      - name: Install this fork's Manim
+        run: uv sync --frozen --no-dev --no-editable --python /usr/bin/python3.12
+
+      - name: Install the built-in voice
+        run: |
+          uv venv -q --python /usr/bin/python3.12 /opt/studio/voice-env
+          uv pip install -q --python /opt/studio/voice-env/bin/python kokoro-onnx==0.6.1 soundfile==0.14.0
+
+      - uses: actions/cache@v5
+        id: voice
+        with:
+          path: /opt/studio/voice
+          key: kokoro-v1.0-int8
+
+      - name: Download the voice model
+        if: steps.voice.outputs.cache-hit != 'true'
+        working-directory: /opt/studio/voice
+        run: |
+          base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -fsSL --retry 5 -O "$base/kokoro-v1.0.int8.onnx" -O "$base/voices-v1.0.bin"
+          sha256sum -c <<'SUMS'
+          6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb  kokoro-v1.0.int8.onnx
+          bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  voices-v1.0.bin
+          SUMS
+
+      - name: Voice, animate and send back
+        run: python3 studio/renderer/worker.py
+
+      - name: Tell the website about a setup problem
+        if: failure()
+        run: python3 studio/renderer/worker.py report-failure

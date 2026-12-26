@@ -1,0 +1,242 @@
+import { openBook } from "/book.js";
+
+const main = document.getElementById("main"), toastBox = document.getElementById("toast");
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k in e && k !== "list") e[k] = v;
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...kids.flat(9).filter((k) => k != null && k !== false));
+  return e;
+}
+let toastTimer;
+function toast(msg) { toastBox.textContent = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.textContent = ""; }, 5000); }
+async function api(method, path, body) {
+  let r;
+  try { r = await fetch(`/api/${path}`, { method, body: body && JSON.stringify(body), headers: body ? { "content-type": "application/json" } : {} }); }
+  catch { throw new Error("You seem to be offline."); }
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== "login") { signIn(); throw new Error("Please sign in."); }
+  if (!r.ok) throw new Error(data.error ?? `The site answered with an error (${r.status}).`);
+  return data;
+}
+const busyButton = (label, fn, cls = "") => h("button", { type: "button", class: cls, onclick: async (e) => {
+  const b = e.currentTarget; b.disabled = true;
+  try { await fn(); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+} }, label);
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+const spoken = (step) => step.beats.reduce((n, b) => n + b.say.split(/\s+/).filter(Boolean).length, 0) / 170 * 60 + step.beats.length * 0.35;
+
+let leave = () => {}; // stops whatever the last page was doing
+function show(...kids) { main.replaceChildren(...kids); }
+
+// The number line. `size` sets how long each step is, `mark` its dot.
+function numberLine(steps, { size, mark = () => "", onpick, label }) {
+  return h("div", { class: "line", role: "group", "aria-label": "Steps in this video" }, steps.map((s, i) => {
+    const b = h("button", { type: "button", class: `tick ${mark(i)}`, title: s.title, onclick: () => onpick?.(i) }, h("b", {}, label ? label(i) : String(i + 1)), h("span", {}, s.title));
+    b.style.flexGrow = Math.max(0.6, size ? size(i) : 1);
+    return b;
+  }));
+}
+
+function signIn() {
+  leave(); leave = () => {};
+  const pw = h("input", { type: "password", id: "pw", autocomplete: "current-password", required: true });
+  show(h("h1", {}, "Turn a chapter into a narrated, animated lesson"),
+    h("form", { class: "field", style: "max-width:380px", onsubmit: async (e) => {
+      e.preventDefault();
+      try { await api("POST", "login", { password: pw.value }); route(); } catch (err) { toast(err.message); }
+    } }, h("label", { htmlFor: "pw" }, "Studio password"), pw, h("p", { class: "soft small", style: "margin:8px 0 18px" }, "This is the STUDIO_PASSWORD you set in Netlify."), h("button", {}, "Sign in")));
+  pw.focus();
+}
+
+async function home() {
+  const jobs = await api("GET", "jobs");
+  if (!jobs.length) return show(h("h1", {}, "Turn a chapter into a narrated, animated lesson"),
+    h("p", { class: "lede" }, "Choose a textbook and a chapter, say what you want taught, then shape the script step by step before it becomes a video."),
+    h("p", { class: "field" }, h("a", { class: "button", href: "#/new" }, "Make your first video")));
+  show(h("div", { class: "row" }, h("h1", { style: "flex:1" }, "Your videos"), h("a", { class: "button", href: "#/new" }, "New video")),
+    h("ul", { class: "list" }, jobs.map((j) => h("li", {}, h("a", { href: `#/video/${j.id}` }, j.title),
+      h("span", { class: "soft small" }, new Date(j.createdAt).toLocaleDateString()),
+      busyButton("Delete", async (e) => { await remove(j.id); }, "plain danger")))));
+}
+let armed = null;
+async function remove(id) {
+  if (armed !== id) { armed = id; setTimeout(() => { armed = null; }, 5000); return toast("Click Delete again to remove this video for good."); }
+  await api("DELETE", `jobs/${id}`); toast("Video deleted."); location.hash = "#/"; await home();
+}
+
+function create() {
+  let book, title = "";
+  const status = h("p", { class: "soft", role: "status", style: "margin-top:12px" });
+  const pick = h("div");
+  const file = h("input", { type: "file", accept: ".pdf,.txt,.md,.tex,application/pdf,text/plain", onchange: () => file.files[0] && load(file.files[0]) });
+  const name = h("strong", {}, "Choose your textbook"), hint = h("span", { class: "soft" }, "Drop a PDF or text file here, or click to browse. The book stays on your computer; only the chapter you pick is sent.");
+  const drop = h("label", { class: "drop", ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"),
+    ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); } }, file, name, hint);
+  const from = h("input", { type: "number", min: 1, "aria-label": "From" }), to = h("input", { type: "number", min: 1, "aria-label": "To" });
+  const prompt = h("textarea", { id: "prompt", rows: 4, maxLength: 4000, placeholder: "Teach the main ideas of this chapter. Start with an everyday example, and work through one problem slowly." });
+  const minutes = h("input", { type: "number", id: "min", min: 1, max: 12, value: 4 });
+  const audience = h("select", { id: "aud" }, h("option", { value: "beginner" }, "A complete beginner"), h("option", { value: "student", selected: true }, "A student on the course"), h("option", { value: "advanced" }, "Someone who wants depth"));
+  const quality = h("select", { id: "qual" }, h("option", { value: "balanced" }, "Balanced: faster, costs less"), h("option", { value: "best" }, "Best: slower, costs more"));
+
+  async function load(f) {
+    status.textContent = "Opening the book"; pick.replaceChildren(); book = null;
+    try { book = await openBook(f, (m) => { status.textContent = m; }); } catch (e) { status.textContent = e.message; return; }
+    name.textContent = book.name; hint.textContent = `${book.pages} ${book.unit}s. Click to choose another book.`;
+    status.textContent = book.chapters.length ? "" : `No chapters were found, so type the ${book.unit}s you want.`;
+    const choose = (c) => { from.value = c.from; to.value = c.to; title = c.title; };
+    from.max = to.max = book.pages; from.value = 1; to.value = Math.min(book.pages, book.unit === "page" ? 30 : book.pages); title = "";
+    from.oninput = to.oninput = () => { title = ""; pick.querySelectorAll(":checked").forEach((r) => { r.checked = false; }); };
+    pick.replaceChildren(h("div", { class: "field" },
+      book.chapters.length ? [h("label", { as: "p" }, "Chapter"), h("div", { class: "chapters", role: "radiogroup", "aria-label": "Chapter" }, book.chapters.map((c) =>
+        h("label", { class: c.depth ? "sub" : "" }, h("input", { type: "radio", name: "ch", onchange: () => choose(c) }), h("span", {}, c.title), h("span", { class: "soft small" }, `${c.from}–${c.to}`))))] : null,
+      h("div", { class: "pages" }, h("span", {}, book.unit === "page" ? "PDF pages" : "Lines"), from, h("span", {}, "to"), to)));
+  }
+  async function submit() {
+    if (!book) throw new Error("Choose a textbook first.");
+    const a = Number(from.value), b = Number(to.value);
+    if (!(a >= 1 && b >= a && b <= book.pages)) throw new Error(`Pick ${book.unit}s between 1 and ${book.pages}.`);
+    let source = await book.text(a, b, (m) => { status.textContent = m; });
+    status.textContent = "";
+    if (source.length < 200) throw new Error("Those pages have no readable text. If the book is scanned, run it through OCR first.");
+    if (source.length > 400000) { source = source.slice(0, 400000); toast("That's a very long selection, so only the first part is used."); }
+    const { id } = await api("POST", "jobs", { book: book.name, section: title || `${book.unit}s ${a} to ${b}`, source, prompt: prompt.value, minutes: Number(minutes.value), audience: audience.value, quality: quality.value });
+    location.hash = `#/video/${id}`;
+  }
+  show(h("h1", {}, "New video"), drop, status, pick,
+    h("div", { class: "field" }, h("label", { htmlFor: "prompt" }, "What should the video teach, and how?"), prompt),
+    h("div", { class: "cols" }, h("div", {}, h("label", { htmlFor: "min" }, "Length in minutes"), minutes), h("div", {}, h("label", { htmlFor: "aud" }, "Made for"), audience), h("div", {}, h("label", { htmlFor: "qual" }, "Claude quality"), quality)),
+    h("div", { class: "field" }, busyButton("Write the storyboard", submit)));
+}
+
+async function video(id) {
+  let alive = true, timer, last = "", saveTimer, dirty = false, job, saving = Promise.resolve();
+  const save = () => { // edits are saved in order, a moment after typing stops
+    clearTimeout(saveTimer);
+    if (!dirty) return saving;
+    dirty = false;
+    const board = structuredClone(job.storyboard);
+    return saving = saving.catch(() => {}).then(() => api("PUT", `jobs/${id}/storyboard`, board));
+  };
+  const edited = () => { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(() => save().catch((e) => { dirty = true; toast(e.message); }), 900); };
+  leave = () => { alive = false; clearTimeout(timer); if (dirty) save().catch(() => {}); };
+  const { voices } = await api("GET", "connections");
+  const busy = ["planning", "revising", "writing", "queued", "rendering"];
+
+  async function tick() {
+    if (!alive) return;
+    try {
+      const d = await api("GET", `jobs/${id}`);
+      if (!alive) return;
+      const sig = JSON.stringify([d.status, d.video?.renderId]);
+      if (sig !== last) { last = sig; job = d.job; draw(d); }
+      if (busy.includes(d.status.phase)) timer = setTimeout(tick, 3000);
+    } catch (e) { if (!alive) return; if (!job) show(h("p", {}, e.message)); timer = setTimeout(tick, 6000); }
+  }
+  const refresh = () => { clearTimeout(timer); last = ""; return tick(); };
+
+  function draw({ status, video: film }) {
+    const board = job.storyboard, working = busy.includes(status.phase), body = [];
+    body.push(h("h1", {}, board?.title ?? job.section), h("p", { class: "lede" }, board?.summary ?? `From ${job.book}`));
+    if (status.phase === "failed") body.push(h("div", { class: "note bad", role: "alert" }, h("p", {}, status.error),
+      !board && busyButton("Try again", async () => { await api("POST", `jobs/${id}/plan`); await refresh(); }, "plain")));
+    if (status.phase === "planning") body.push(h("div", { class: "stage" }, h("h2", {}, "Reading the chapter and writing the storyboard"), h("p", { class: "soft", style: "margin-top:8px" }, "You can leave this page and come back.")));
+    if (["writing", "queued", "rendering"].includes(status.phase)) body.push(progress(status, board));
+    else if (film) body.push(player(film));
+    if (board) body.push(editor(board, working, status));
+    show(...body);
+  }
+
+  function progress(s, board) {
+    const words = { writing: ["Writing the animations", `${s.done} of ${s.total} steps written.`], queued: ["Starting the renderer", "GitHub is setting up Manim. This takes a few minutes."] }[s.phase]
+      ?? { voice: ["Recording the narration", "The voice sets the pace of every animation."], animation: ["Drawing the animations", `${s.done} of ${s.total} steps drawn.`], joining: ["Joining the steps together", "Nearly there."], uploading: ["Saving the video", "Nearly there."] }[s.stage] ?? ["Rendering", ""];
+    const st = (i) => s.steps?.[i];
+    return h("div", { class: "stage" }, h("h2", {}, words[0]), h("p", { class: "soft", style: "margin-top:8px" }, words[1]),
+      numberLine(board.steps, { size: (i) => spoken(board.steps[i]), mark: (i) => ["done", "simplified"].includes(st(i)) ? "on" : ["drawing", "fixing"].includes(st(i)) ? "busy" : "" }),
+      busyButton("Stop", async () => { await api("POST", `jobs/${id}/cancel`); await refresh(); }, "plain"));
+  }
+
+  function player(film) {
+    const src = `/api/jobs/${id}/video.mp4?v=${film.renderId}`;
+    const v = h("video", { controls: true, preload: "metadata", src, playsInline: true }, h("track", { kind: "captions", srclang: "en", label: "English", src: `/api/jobs/${id}/captions.vtt?v=${film.renderId}` }));
+    const ends = film.chapters.map((c, i) => film.chapters[i + 1]?.at ?? film.seconds);
+    const line = numberLine(film.chapters, { size: (i) => ends[i] - film.chapters[i].at, label: (i) => clock(film.chapters[i].at), onpick: (i) => { v.currentTime = film.chapters[i].at + 0.05; v.play(); } });
+    v.addEventListener("timeupdate", () => [...line.children].forEach((t, i) => t.classList.toggle("on", v.currentTime >= film.chapters[i].at && v.currentTime < ends[i])));
+    return h("div", { class: "stage" }, v, line, h("div", { class: "row" }, busyButton("Download MP4", async () => {
+      const parts = [];
+      for (let at = 0; at < film.size; at += film.chunk) {
+        const r = await fetch(src, { headers: { range: `bytes=${at}-${Math.min(film.size, at + film.chunk) - 1}` } });
+        if (!r.ok) throw new Error("The download was interrupted. Please try again.");
+        parts.push(await r.arrayBuffer());
+      }
+      const url = URL.createObjectURL(new Blob(parts, { type: "video/mp4" }));
+      h("a", { href: url, download: `${(job.storyboard?.title ?? "video").replace(/[^\p{L}\p{N} _-]/gu, "")}.mp4` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }), film.simplified > 0 && h("p", { class: "soft small" }, `${film.simplified} ${film.simplified === 1 ? "step" : "steps"} couldn't be animated and shows its key lines instead. Change that step below and render again.`)));
+  }
+
+  function editor(board, working, status) {
+    const total = () => clock(board.steps.reduce((n, s) => n + spoken(s), 0));
+    const length = h("span", {}, total());
+    const changed = () => { length.textContent = total(); edited(); };
+    const restructure = async () => { dirty = true; await save(); await refresh(); };
+    const ask = (label, placeholder, index, insert) => {
+      const box = h("input", { type: "text", maxLength: 2000, placeholder, "aria-label": placeholder });
+      return h("form", { class: "ask", onsubmit: async (e) => {
+        e.preventDefault(); if (!box.value.trim()) return box.focus();
+        try { await save(); await api("POST", `jobs/${id}/revise`, { index, insert, instruction: box.value }); await refresh(); } catch (err) { toast(err.message); }
+      } }, box, h("button", { disabled: working }, label));
+    };
+    const steps = board.steps.map((s, i) => h("section", { class: "step", id: `step-${i}` }, h("div", { class: "n" }, i + 1), h("div", {},
+      h("input", { class: "title", value: s.title, maxLength: 200, disabled: working, "aria-label": `Title of step ${i + 1}`, oninput: (e) => { s.title = e.target.value; changed(); } }),
+      h("p", { class: "soft" }, s.concept),
+      h("div", { class: "heads" }, h("span", {}, "The voice says"), h("span", {}, "The animation shows")),
+      s.beats.map((b, j) => h("div", { class: "beat" },
+        h("textarea", { value: b.say, maxLength: 1500, disabled: working, "aria-label": `Step ${i + 1}, narration ${j + 1}`, oninput: (e) => { b.say = e.target.value; if (b.say.trim()) changed(); } }),
+        h("textarea", { class: "show", value: b.show, maxLength: 1500, disabled: working, "aria-label": `Step ${i + 1}, picture ${j + 1}`, oninput: (e) => { b.show = e.target.value; changed(); } }))),
+      status.phase === "revising" && !status.insert && status.index === i ? h("p", { class: "note", role: "status" }, "Claude is rewriting this step.")
+        : !working && [ask("Rewrite step", "Tell Claude how to change this step", i, false),
+          h("div", { class: "row" },
+            i > 0 && busyButton("Move up", async () => { board.steps.splice(i - 1, 0, board.steps.splice(i, 1)[0]); await restructure(); }, "plain"),
+            i < board.steps.length - 1 && busyButton("Move down", async () => { board.steps.splice(i + 1, 0, board.steps.splice(i, 1)[0]); await restructure(); }, "plain"),
+            board.steps.length > 1 && busyButton("Remove step", async () => { board.steps.splice(i, 1); await restructure(); }, "plain danger"))])));
+    const voice = h("select", { id: "voice" }, voices.map((v) => h("option", { value: v.id, selected: v.id === job.voice }, v.name)));
+    const res = h("select", { id: "res" }, h("option", { value: "1080" }, "Full HD (1080p)"), h("option", { value: "720", selected: job.resolution === "720" }, "Quick draft (720p)"));
+    return h("div", { class: "field" }, h("h2", {}, "Storyboard, about ", length), h("p", { class: "soft" }, "Edit anything here before you make the video. Changes save as you type."),
+      !["writing", "queued", "rendering"].includes(status.phase) && numberLine(board.steps, { size: (i) => spoken(board.steps[i]), onpick: (i) => document.getElementById(`step-${i}`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) }),
+      steps,
+      status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, "Claude is writing a new step.")
+        : !working && h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, "Add a step at the end"), ask("Add step", "What should the new step teach?", board.steps.length, true))),
+      !working && h("div", { class: "bar" }, h("div", {}, h("label", { htmlFor: "voice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "res" }, "Picture"), res),
+        busyButton("Make the video", async () => { await save(); await api("POST", `jobs/${id}/render`, { voice: voice.value, resolution: res.value }); await refresh(); main.scrollIntoView(); })));
+  }
+  await tick();
+}
+
+async function connections() {
+  const c = await api("GET", "connections");
+  const row = (name, s, extra) => h("div", {}, h("dt", {}, name), h("dd", {}, h("strong", { class: s.ok ? "" : "bad" }, s.ok ? "Connected. " : "Not connected. "), s.detail, extra && h("p", { class: "soft small" }, extra)));
+  show(h("h1", {}, "Connections"), h("p", { class: "lede" }, "Keys live in Netlify under Project configuration, Environment variables. After you change one, redeploy the site."),
+    h("dl", {}, row("Claude", c.claude, "Writes the storyboard and the animations. ANTHROPIC_API_KEY uses your own key instead of Netlify credits."),
+      row("Renderer", c.render, "Runs Manim in your GitHub fork. Needs GITHUB_REPO and RENDER_GITHUB_TOKEN."),
+      row("Voices", { ok: true, detail: `${c.voices.length} to choose from.` }, "Four are built in and free. Add OPENAI_VOICE_KEY or ELEVENLABS_API_KEY for more.")));
+}
+
+async function route() {
+  leave(); leave = () => {};
+  const [, page, id] = location.hash.split("/");
+  document.querySelectorAll("nav a").forEach((a) => a.toggleAttribute("aria-current", a.hash === (page ? `#/${page}` : "#/")));
+  show(h("p", { class: "soft", role: "status" }, "Loading"));
+  try {
+    if (page === "new") { await api("GET", "jobs"); create(); }
+    else if (page === "video") await video(id);
+    else if (page === "connections") await connections();
+    else await home();
+  } catch (e) { if (!main.querySelector("#pw")) show(h("p", {}, e.message), busyButton("Try again", route)); }
+}
+addEventListener("hashchange", () => { route(); scrollTo(0, 0); });
+route();

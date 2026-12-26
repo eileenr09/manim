@@ -1,0 +1,96 @@
+// A short lesson used by the rehearsal.
+export const board = {
+  title: "What a derivative really measures",
+  summary: "From average speed to the slope at a single instant, using the falling ball from the start of the chapter.",
+  steps: [
+    { title: "How fast, right now?", concept: "A curve has a different steepness at every point.", beats: [
+      { say: "Drop a ball, and it falls faster and faster. But how fast is it going at one single instant?", show: "Heading, then axes with the curve y = x squared." },
+      { say: "On a graph of distance against time, speed is steepness. And the steepness keeps changing as we move along the curve.", show: "A dot slides along the curve carrying its tangent line." } ] },
+    { title: "Slope between two points", concept: "The difference quotient is an average rate.", beats: [
+      { say: "Start with something we can measure: the slope between two points, a small step h apart.", show: "The difference quotient appears." },
+      { say: "For x squared, expand the top and cancel. What is left is two x plus h.", show: "The formula transforms step by step." } ] },
+    { title: "Let the gap shrink", concept: "The limit turns the average into an instant.", beats: [
+      { say: "Now let h shrink toward zero. The second point slides into the first, and the line settles onto the curve.", show: "A secant line turning into the tangent." },
+      { say: "At x equals one, the slope settles at exactly two.", show: "The slope readout reaches 2." } ] },
+    { title: "What to remember", concept: "Recap.", beats: [
+      { say: "So a derivative is a slope at a single point: the value that average slopes approach as the gap closes.", show: "Key line." } ] },
+  ],
+};
+export const revised = { title: "A rewritten step", concept: "Rewritten on request.", beats: [{ say: "This step was rewritten the way you asked.", show: "A circle becomes a square." }] };
+
+const one = String.raw`from narrated import *
+
+class StepScene(NarratedScene):
+    def construct(self):
+        title = self.heading("How fast, right now?")
+        axes = Axes(x_range=[0, 3, 1], y_range=[0, 9, 3], x_length=8, y_length=4.8, axis_config={"color": MUTED}).to_edge(DOWN, buff=0.7)
+        names = axes.get_axis_labels(Text("time", font_size=26), Text("distance", font_size=26))
+        curve = axes.plot(lambda x: x**2, x_range=[0, 2.9], color=BLUE_A1, stroke_width=6)
+        with self.beat(0) as b:
+            self.play(Write(title), run_time=b.duration * 0.2)
+            self.play(Create(axes), FadeIn(names), run_time=b.duration * 0.25)
+            self.play(Create(curve), run_time=b.duration * 0.4, rate_func=rate_functions.ease_in_quad)
+        t = ValueTracker(0.4)
+        dot = always_redraw(lambda: Dot(axes.c2p(t.get_value(), t.get_value() ** 2), color=AMBER, radius=0.11))
+        def tangent():
+            x = t.get_value()
+            a, c = axes.c2p(x, x * x), axes.c2p(x + 0.1, x * x + 0.2 * x)
+            d = (c - a) / np.linalg.norm(c - a)
+            return Line(a - 1.4 * d, a + 1.4 * d, color=AMBER, stroke_width=5)
+        line = always_redraw(tangent)
+        with self.beat(1) as b:
+            self.play(FadeIn(dot), Create(line), run_time=b.duration * 0.1)
+            self.play(t.animate.set_value(2.4), run_time=b.duration * 0.55)
+            self.play(t.animate.set_value(1), run_time=b.duration * 0.25)
+`;
+const two = (y) => String.raw`from narrated import *
+
+class StepScene(NarratedScene):
+    def construct(self):
+        title = self.heading("Slope between two points")
+        q = MathTex(r"\frac{f(x+h)-f(x)}{h}", font_size=60)
+        with self.beat(0) as b:
+            self.play(Write(title), run_time=b.duration * 0.2)
+            self.play(Write(q), run_time=b.duration * 0.4)
+        a = MathTex(r"\frac{(x+h)^2-x^2}{h}", font_size=60)
+        c = MathTex(r"\frac{2xh+h^2}{h}", font_size=60)
+        d = MathTex(r"2x", r"+", r"h", font_size=80)
+        d[0].set_color(AMBER); d[2].set_color(BLUE_A1)
+        note = Text("average slope", font_size=30, color=MUTED).shift(DOWN * ${y})
+        with self.beat(1) as b:
+            for m in (a, c, d):
+                self.play(ReplacementTransform(q, m), run_time=b.duration * 0.22)
+                q = m
+            self.play(FadeIn(note), run_time=b.duration * 0.1)
+`;
+const three = (dot) => String.raw`from narrated import *
+
+class StepScene(NarratedScene):
+    def construct(self):
+        title = self.heading("Let the gap shrink")
+        axes = Axes(x_range=[0, 3, 1], y_range=[0, 7, 1], x_length=7, y_length=5, axis_config={"color": MUTED}).to_edge(DOWN, buff=0.6).to_edge(LEFT, buff=0.7)
+        curve = axes.plot(lambda x: x**2, x_range=[0, 2.6], color=BLUE_A1, stroke_width=6)
+        h = ValueTracker(1.4)
+        p = ${dot}(axes.c2p(1, 1), color=AMBER, radius=0.11)
+        q = always_redraw(lambda: Dot(axes.c2p(1 + h.get_value(), (1 + h.get_value()) ** 2), color=CORAL, radius=0.11))
+        def secant():
+            s = 2 + h.get_value()
+            return Line(axes.c2p(0.55, 1 - 0.45 * s), axes.c2p(2.5, 1 + 1.5 * s), color=AMBER, stroke_width=5)
+        line = always_redraw(secant)
+        words = Text("slope =", font_size=40).move_to(RIGHT * 3.6)
+        value = always_redraw(lambda: DecimalNumber(2 + h.get_value(), num_decimal_places=2, font_size=60, color=AMBER).next_to(words, RIGHT, buff=0.25))
+        with self.beat(0) as b:
+            self.play(Write(title), Create(axes), Create(curve), run_time=b.duration * 0.2)
+            self.play(FadeIn(p), FadeIn(q), Create(line), FadeIn(words), FadeIn(value), run_time=b.duration * 0.15)
+            self.play(h.animate.set_value(0.25), run_time=b.duration * 0.55)
+        with self.beat(1) as b:
+            self.play(h.animate.set_value(0), run_time=b.duration * 0.5)
+            self.play(Indicate(value, color=MINT), run_time=b.duration * 0.3)
+`;
+export function scene(ask) {
+  const fix = ask.includes("<problem>");
+  if (ask.includes("How fast, right now?") && ask.includes("Scene title: How")) return one;
+  if (ask.includes("Scene title: Slope")) return two(fix ? "1.6" : "0.2"); // first: label on top of the formula
+  if (ask.includes("Scene title: Let the gap")) return three(fix ? "Dot" : "Dott"); // first: crashes
+  return "from narrated import *\n\nclass StepScene(NarratedScene):\n    def construct(self):\n        self.play(NoSuchThing())\n"; // never works
+}

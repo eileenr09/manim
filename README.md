@@ -1,3 +1,5 @@
+> **This fork adds [Chapter Studio](studio/README.md)**, a website that turns textbook chapters into narrated Manim videos.
+
 <p align="center">
     <a href="https://www.manim.community/"><img src="https://raw.githubusercontent.com/ManimCommunity/manim/main/logo/cropped.png" alt="Manim Community logo"></a>
     <br />

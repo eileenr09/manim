@@ -17,6 +17,7 @@ on:
 
 jobs:
   check:
+    if: github.repository == 'ManimCommunity/manim'
     runs-on: ubuntu-latest
     steps:
       - uses: z0al/dependent-issues@v1
