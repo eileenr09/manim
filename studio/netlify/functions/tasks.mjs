@@ -1,10 +1,10 @@
 // Long jobs (up to 15 minutes): planning, rewriting a step, writing the
 // animation code, making paid voices, and repairing a scene that failed.
-import { requireTask } from "../../lib/auth.mjs";
-import * as db from "../../lib/store.mjs";
-import * as ai from "../../lib/ai.mjs";
-import { speak } from "../../lib/voice.mjs";
-import { startRender } from "../../lib/github.mjs";
+import { requireTask } from "../../server/auth.mjs";
+import * as db from "../../server/store.mjs";
+import * as ai from "../../server/ai.mjs";
+import { speak } from "../../server/voice.mjs";
+import { startRender } from "../../server/github.mjs";
 
 export const config = { path: "/internal/tasks", background: true };
 

@@ -1,7 +1,7 @@
 // What the GitHub render job calls. Every request carries GitHub's signed
 // identity token and must match this site's fork, workflow and render.
-import { HttpError, requireWorker, signTask } from "../../lib/auth.mjs";
-import * as db from "../../lib/store.mjs";
+import { HttpError, requireWorker, signTask } from "../../server/auth.mjs";
+import * as db from "../../server/store.mjs";
 import { siteUrl } from "./api.mjs";
 
 export const config = { path: "/worker/:id/:render/*" };

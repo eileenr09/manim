@@ -1,8 +1,8 @@
 // Everything the website calls. Long work is handed to tasks.mjs.
-import { HttpError, login, requireSession, signTask } from "../../lib/auth.mjs";
-import * as db from "../../lib/store.mjs";
-import { voices, validVoice } from "../../lib/voice.mjs";
-import { githubState } from "../../lib/github.mjs";
+import { HttpError, login, requireSession, signTask } from "../../server/auth.mjs";
+import * as db from "../../server/store.mjs";
+import { voices, validVoice } from "../../server/voice.mjs";
+import { githubState } from "../../server/github.mjs";
 
 export const config = { path: "/api/*", rateLimit: { windowSize: 60, windowLimit: 300, aggregateBy: ["ip", "domain"] } };
 export const siteUrl = (req) => (process.env.URL || new URL(req.url).origin).replace(/\/$/, "");
