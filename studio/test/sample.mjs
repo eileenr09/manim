@@ -91,6 +91,14 @@ export function scene(ask) {
   const fix = ask.includes("<problem>");
   if (ask.includes("How fast, right now?") && ask.includes("Scene title: How")) return one;
   if (ask.includes("Scene title: Slope")) return two(fix ? "1.6" : "0.2"); // first: label on top of the formula
-  if (ask.includes("Scene title: Let the gap")) return three(fix ? "Dot" : "Dott"); // first: crashes
+  if (ask.includes("Scene title: Let the gap")) return three("Dot"); // first: crashes
   return "from narrated import *\n\nclass StepScene(NarratedScene):\n    def construct(self):\n        self.play(NoSuchThing())\n"; // never works
 }
+
+const p = (kind, side, text = [], num = []) => ({ kind, side, text, num });
+export const plan = { steps: [
+  { step: 1, custom: false, beats: [[p("graph", "full", ["x^2", "$y=x^2$"], [0, 3])], [p("trace", "full", ["tangent"], [0, 0.4, 2.4])]] },
+  { step: 2, custom: false, beats: [[p("equation", "full", ["$\\frac{f(x+h)-f(x)}{h}$"])], [p("equation", "full", ["$\\frac{(x+h)^2-x^2}{h}$", "$\\frac{2xh+h^2}{h}$", "$2x+h$"])]] },
+  { step: 3, custom: false, beats: [[p("graph", "full", ["sin(", "broken on purpose"], [0, 3])], []] },
+  { step: 4, custom: true, beats: [] },
+] };

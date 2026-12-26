@@ -31,6 +31,7 @@ Netlify hosts the site, the API calls and the finished videos. It can't run Mani
 | `AI_PROVIDER` | no | `netlify` uses Claude through Netlify AI Gateway, paid with Netlify credits |
 | `OPENAI_VOICE_KEY` | no | Adds OpenAI voices |
 | `ELEVENLABS_API_KEY` | no | Adds your ElevenLabs voices |
+| `VIDEO_LIMIT` | no | Dollars of AI per video after which broken scenes are no longer repaired. The default is 2. |
 | `CLAUDE_MODEL` | no | Uses one specific Claude model |
 
 The **Connections** page on the site shows what is working. Changing a variable needs a new deploy.

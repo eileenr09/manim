@@ -13,7 +13,7 @@ export default async (req) => {
   const body = await req.text();
   requireTask(req, body);
   let t = JSON.parse(body);
-  try { await withDeadline(12 * 60000, () => tasks[t.kind](t)); } catch (e) {
+  try { await withDeadline(12 * 60000, () => tasks[t.kind](t), (dollars) => db.addCost(t.id, dollars)); } catch (e) {
     if (e.during) t = { ...e.during, hops: 0 }; // it had moved on from planning to rendering
     if (e instanceof Later && (t.hops ?? 0) < 8) {
       // Out of time while waiting for the AI service: go on in a new run.
@@ -72,10 +72,21 @@ const tasks = {
     const job = await db.getJob(t.id), { steps } = job.storyboard;
     let done = 0;
     const manifest = new Array(steps.length), small = await ai.smallPlan();
+    const keyOf = (step) => `jobs/${t.id}/scenes/${db.sha(JSON.stringify([step, job.quality]))}`;
+    if (job.quality === "balanced") {
+      // Ready-made animations first: one cheap request covers every new step.
+      const fresh = [];
+      for (const [index, step] of steps.entries()) if (!(await db.readJson(keyOf(step)))) fresh.push({ step, index });
+      for (let i = 0; i < fresh.length; i += small ? 1 : 12) {
+        const planned = await ai.planScenes(job, fresh.slice(i, i + (small ? 1 : 12)));
+        for (const { step, index } of fresh) if (planned[index]) await db.writeJson(keyOf(step), { code: planned[index], ready: true });
+        if (await current(t)) await db.setStatus(t.id, { phase: "writing", renderId: t.renderId, done: 0, total: steps.length });
+      }
+    }
     await pool(steps, small ? 1 : 3, async (step, i) => {
       if (!(await current(t))) return;
       // Unchanged steps keep the animation that already worked.
-      const key = `jobs/${t.id}/scenes/${db.sha(JSON.stringify([step, job.quality]))}`;
+      const key = keyOf(step);
       let scene = await db.readJson(key);
       if (!scene) await db.writeJson(key, scene = { code: await ai.writeScene(job, step, i) });
       const audio = [];
@@ -101,9 +112,12 @@ const tasks = {
     if (!(await current({ id, renderId }))) return;
     const job = await db.getJob(id), m = await db.readJson(`jobs/${id}/manifest`);
     const { key } = m.steps[index];
-    const { code } = await db.readJson(key);
+    const { code, ready } = await db.readJson(key);
+    if (await db.getCost(id) > (Number(process.env.VIDEO_LIMIT) || 2)) throw new Error("spending limit");
     await db.writeJson(`jobs/${id}/trouble/${index}-${attempt}`, { index, attempt, problem, code });
-    const fixed = await ai.repairScene(job, job.storyboard.steps[index], code, problem);
+    const step = job.storyboard.steps[index];
+    // A ready-made animation that won't run is replaced by one drawn from scratch.
+    const fixed = ready ? await ai.writeScene(job, step, index) : await ai.repairScene(job, step, code, problem);
     await db.writeJson(key, { code: fixed });
     await db.writeJson(`jobs/${id}/repair/${index}`, { attempt });
   },

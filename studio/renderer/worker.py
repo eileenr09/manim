@@ -179,7 +179,8 @@ class Render:
         d = WORK / f"step{i}"
         out = d / f"try{n}"
         out.mkdir()
-        shutil.copy(HERE / "narrated.py", out / "narrated.py")
+        for lib in ("narrated.py", "templates.py"):
+            shutil.copy(HERE / lib, out / lib)
         (out / "scene.py").write_text(code)
         out.chmod(0o777)
         h = 720 if self.m["resolution"] == "720" else 1080

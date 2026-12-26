@@ -84,7 +84,7 @@ async function route(req) {
       prompt: text(b.prompt ?? "", 4000, "Prompt"),
       minutes: Math.max(1, Math.min(12, Number(b.minutes) || 4)),
       audience: ["beginner", "student", "advanced"].includes(b.audience) ? b.audience : "student",
-      quality: b.quality === "best" ? "best" : "balanced", storyboard: null,
+      quality: ["best", "custom"].includes(b.quality) ? b.quality : "balanced", storyboard: null,
       auto: b.auto !== false, voice: validVoice(b.voice) ? b.voice : "builtin:af_heart", resolution: b.resolution === "720" ? "720" : "1080",
     };
     await db.writeText(`jobs/${job.id}/source`, source);
@@ -99,7 +99,8 @@ async function route(req) {
 
   if (at === "GET jobs/:id") {
     const [job, status, video] = await Promise.all([db.getJob(id), db.getStatus(id), db.readJson(`jobs/${id}/video`)]);
-    return json({ job, status, video });
+    const cost = db.isBusy(status) ? null : await db.getCost(id);
+    return json({ job, status, video, cost });
   }
   if (at === "GET jobs/:id/trouble") // what went wrong in scenes that needed fixing
     return json(await Promise.all((await db.listKeys(`jobs/${id}/trouble/`)).map((k) => db.readJson(k))));

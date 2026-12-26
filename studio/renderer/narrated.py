@@ -218,5 +218,5 @@ class NarratedScene3D(_Narration, ThreeDScene):
 
 
 __all__ = [n for n in dir(_manim) if not n.startswith("_")] + [
-    "np", "INK", "MUTED", "BLUE_A1", "AMBER", "CORAL", "MINT", "NarratedScene", "NarratedScene3D",
+    "np", "BACKGROUND", "INK", "MUTED", "BLUE_A1", "AMBER", "CORAL", "MINT", "NarratedScene", "NarratedScene3D",
 ]

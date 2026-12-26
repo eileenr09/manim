@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { BlobsServer } from "@netlify/blobs/server";
 import * as jose from "jose";
-import { board, scene, revised } from "./sample.mjs";
+import { board, plan, scene, revised } from "./sample.mjs";
 
 const PORT = 8899, site = `http://localhost:${PORT}`, repo = "you/manim";
 const blobs = new BlobsServer({ directory: await mkdtemp(join(tmpdir(), "blobs-")), port: 8971, token: "t" });
@@ -52,9 +52,9 @@ function groq(body) {
   const ask = body.messages.at(-1).content, props = body.response_format?.json_schema.schema.properties;
   if (body.response_format && !body.response_format.json_schema.strict) throw new Error("not strict");
   const n = Number(/Write step (\d+) only/.exec(ask)?.[1]);
-  const out = !props ? "ok" : props.notes ? { notes: "A note. ".repeat(60) } : props.code ? { code: scene(ask) } : props.steps ? board : n ? board.steps[n - 1] : revised;
+  const out = !props ? "ok" : props.notes ? { notes: "A note. ".repeat(60) } : props.code ? { code: scene(ask) } : props.steps && !props.title ? { steps: plan.steps.filter((s) => ask.includes(`Step ${s.step}:`)) } : props.steps ? board : n ? board.steps[n - 1] : revised;
   console.log("groq", calls, props ? Object.keys(props).join() : "probe", size, body.reasoning_effort);
-  return Response.json({ choices: [{ finish_reason: "stop", message: { content: typeof out === "string" ? out : JSON.stringify(out).replace("one single", "one\u202fsingle") } }] }, { headers: head });
+  return Response.json({ usage: { prompt_tokens: 2000, completion_tokens: 3000 }, choices: [{ finish_reason: "stop", message: { content: typeof out === "string" ? out : JSON.stringify(out).replace("one single", "one\u202fsingle") } }] }, { headers: head });
 }
 
 const [api, tasks, worker] = await Promise.all(["api", "tasks", "worker"].map((f) => import(`../netlify/functions/${f}.mjs`)));

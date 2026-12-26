@@ -82,20 +82,30 @@ async function create() {
   const prompt = h("textarea", { id: "prompt", rows: 4, maxLength: 4000, placeholder: "Teach the main ideas of this chapter. Start with an everyday example, and work through one problem slowly." });
   const minutes = h("input", { type: "number", id: "min", min: 1, max: 12, value: 4 });
   const audience = h("select", { id: "aud" }, h("option", { value: "beginner" }, "A complete beginner"), h("option", { value: "student", selected: true }, "A student on the course"), h("option", { value: "advanced" }, "Someone who wants depth"));
-  const quality = h("select", { id: "qual" }, h("option", { value: "balanced" }, "Balanced: faster, costs less"), h("option", { value: "best" }, "Best: slower, costs more"));
+  const quality = h("select", { id: "qual" }, h("option", { value: "balanced" }, "Standard: ready-made animations"), h("option", { value: "custom" }, "Custom: every animation from scratch"), h("option", { value: "best" }, "Best: from scratch, strongest model"));
 
   const voice = h("select", { id: "nvoice" }, voices.map((v) => h("option", { value: v.id }, v.name)));
   const res = h("select", { id: "nres" }, h("option", { value: "1080" }, "Full HD (1080p)"), h("option", { value: "720" }, "Quick draft (720p)"));
   const review = h("input", { type: "checkbox" });
+
+  const price = h("p", { class: "soft small", role: "status", style: "margin-top:10px" });
+  const guess = () => { // rough cost with a Claude key, from real videos
+    const pages = book ? Math.max(1, (to.value - from.value + 1) * (book.unit === "page" ? 1 : 0.02)) : 0;
+    const steps = Math.max(3, Math.min(16, Math.round(minutes.value * 1.4))), q = quality.value;
+    const cents = (5 + pages * 0.15) * (q === "best" ? 2 : 1) + steps * (q === "best" ? 13 : q === "custom" ? 6.5 : 1.8);
+    price.textContent = book ? `Estimated AI cost with a Claude key: ${cents < 95 ? `about ${Math.round(cents / 5) * 5}\u00a2` : `about $${(cents / 100).toFixed(2)}`}` : "";
+  };
+  for (const e of [minutes, quality]) e.addEventListener("input", guess);
 
   async function load(f) {
     status.textContent = "Opening the book"; pick.replaceChildren(); book = null;
     try { book = await openBook(f, (m) => { status.textContent = m; }); } catch (e) { status.textContent = e.message; return; }
     name.textContent = book.name; hint.textContent = `${book.pages} ${book.unit}s. Click to choose another book.`;
     status.textContent = book.chapters.length ? "" : `No chapters were found, so type the ${book.unit}s you want.`;
-    const choose = (c) => { from.value = c.from; to.value = c.to; title = c.title; };
+    const choose = (c) => { from.value = c.from; to.value = c.to; title = c.title; guess(); };
     from.max = to.max = book.pages; from.value = 1; to.value = Math.min(book.pages, book.unit === "page" ? 30 : book.pages); title = "";
-    from.oninput = to.oninput = () => { title = ""; pick.querySelectorAll(":checked").forEach((r) => { r.checked = false; }); };
+    from.oninput = to.oninput = () => { title = ""; pick.querySelectorAll(":checked").forEach((r) => { r.checked = false; }); guess(); };
+    guess();
     pick.replaceChildren(h("div", { class: "field" },
       book.chapters.length ? [h("label", { as: "p" }, "Chapter"), h("div", { class: "chapters", role: "radiogroup", "aria-label": "Chapter" }, book.chapters.map((c) =>
         h("label", { class: c.depth ? "sub" : "" }, h("input", { type: "radio", name: "ch", onchange: () => choose(c) }), h("span", {}, c.title), h("span", { class: "soft small" }, `${c.from}–${c.to}`))))] : null,
@@ -116,7 +126,7 @@ async function create() {
     h("div", { class: "field" }, h("label", { htmlFor: "prompt" }, "What should the video teach, and how?"), prompt),
     h("div", { class: "cols" }, h("div", {}, h("label", { htmlFor: "min" }, "Length in minutes"), minutes), h("div", {}, h("label", { htmlFor: "aud" }, "Made for"), audience), h("div", {}, h("label", { htmlFor: "qual" }, "Quality"), quality), h("div", {}, h("label", { htmlFor: "nvoice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "nres" }, "Picture"), res)),
     h("label", { class: "check field" }, review, "Let me review the script before the video is made"),
-    h("div", { class: "field" }, busyButton("Make the video", submit), h("p", { class: "soft small", style: "margin-top:10px" }, "One click does it all: the script, the drawings and animations, the voice, and the finished MP4.")));
+    h("div", { class: "field" }, busyButton("Make the video", submit), h("p", { class: "soft small", style: "margin-top:10px" }, "One click does it all: the script, the drawings and animations, the voice, and the finished MP4."), price));
 }
 
 async function video(id) {
@@ -145,9 +155,10 @@ async function video(id) {
   }
   const refresh = () => { clearTimeout(timer); last = ""; return tick(); };
 
-  function draw({ status, video: film }) {
+  function draw({ status, video: film, cost }) {
     const board = job.storyboard, working = busy.includes(status.phase), body = [];
     body.push(h("h1", {}, board?.title ?? job.section), h("p", { class: "lede" }, board?.summary ?? `From ${job.book}`));
+    if (cost >= 0.005) body.push(h("p", { class: "soft small", style: "margin-top:8px" }, `AI cost so far: ${cost < 1 ? `${Math.round(cost * 100)}\u00a2` : `$${cost.toFixed(2)}`}`));
     if (status.phase === "failed") body.push(h("div", { class: "note bad", role: "alert" }, h("p", {}, status.error),
       !board && busyButton("Try again", async () => { await api("POST", `jobs/${id}/plan`); await refresh(); }, "plain")));
     if (status.phase === "planning") body.push(h("div", { class: "stage" }, h("h2", {}, "Reading the chapter and writing the script"), h("p", { class: "soft", style: "margin-top:8px" }, status.slow ? "Your Groq plan allows a little at a time, so this takes a while. You can leave this page and come back." : job.auto ? "Next come the drawings, the voice and the finished video. You can leave this page and come back." : "You can leave this page and come back.")));

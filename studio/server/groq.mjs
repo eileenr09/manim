@@ -11,7 +11,8 @@ export const tokens = (s) => Math.ceil(s.length / 3.6);
 // than that throws Later, and the task starts again from what it has saved.
 export class Later extends Error {}
 const clock = new AsyncLocalStorage();
-export const withDeadline = (ms, fn) => clock.run({ until: Date.now() + ms }, fn);
+export const withDeadline = (ms, fn, onSpend) => clock.run({ until: Date.now() + ms, onSpend }, fn);
+export const spent = async (dollars) => { if (dollars > 0) await clock.getStore()?.onSpend?.(dollars); };
 async function pause(ms) {
   if (Date.now() + ms > (clock.getStore()?.until ?? Infinity)) throw new Later();
   await sleep(ms);
@@ -73,6 +74,8 @@ export async function askGroq({ best, code, system, user, schema, maxTokens }) {
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: { type: "json_schema", json_schema: { name: "answer", strict: true, schema } },
     });
+    const u = data.usage, small = limit < 60000; // the free plan costs nothing
+    if (u && !small) await spent((u.prompt_tokens * (oss ? 0.33 : 0.8) + u.completion_tokens * (oss ? 0.71 : 4)) / 1e6);
     const c = data.choices[0];
     if (c.finish_reason !== "length") { try { return plain(JSON.parse(c.message.content)); } catch { /* ask again */ } }
     effort = "low"; // ran out of room or came back unreadable

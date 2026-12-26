@@ -28,6 +28,14 @@ export async function getJob(id) {
 }
 export const saveJob = (job) => writeJson(`jobs/${job.id}/job`, job);
 
+// What the AI has cost for one video, in dollars. One small record per request,
+// so that requests running side by side can't overwrite each other.
+export const addCost = (id, dollars) => writeJson(`jobs/${id}/cost/${newId()}`, dollars);
+export async function getCost(id) {
+  const all = await Promise.all((await listKeys(`jobs/${id}/cost/`)).map(readJson));
+  return all.reduce((a, b) => a + (Number(b) || 0), 0);
+}
+
 export async function setStatus(id, status) {
   await writeJson(`jobs/${id}/status`, { ...status, updatedAt: Date.now() });
 }
