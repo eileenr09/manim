@@ -242,7 +242,7 @@ export async function writeScene(job, step, index) {
   });
   return tidyCode(code);
 }
-const tidyCode = (c) => c.replace(/^\s*```(?:python)?\n|\n```\s*$/g, "");
+const tidyCode = (c) => c.replace(/^\s*```(?:python)?\n|\n```\s*$/g, "").replace(/(?:\n[}\]]+\s*)+$/, "\n"); // some models close the file with a stray brace
 
 export async function repairScene(job, step, code, problem) {
   if (await smallPlan()) problem = problem.length > 900 ? "..." + problem.slice(-900) : problem;
