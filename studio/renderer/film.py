@@ -93,7 +93,8 @@ body{{display:grid;place-items:center;padding:0 {w * .07:.0f}px {h * .06:.0f}px}
     where = f"display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 {w * .1:.0f}px {h * .12:.0f}px" if big else f"padding:{h * (.07 if wide else .085):.0f}px {w * .08:.0f}px 0"
     layers = []
     for n, (beat_, _) in enumerate(parts):
-        body = " ".join(f"<span{'' if k == n else ' class=x'}>{marked(x)}</span>" for k, (_, x) in enumerate(parts))
+        # A pause of more than a beat also starts a new line.
+        body = "".join(("<br>" if k and at - parts[k - 1][0] > 1 else " ") + f"<span{'' if k == n else ' class=x'}>{marked(x)}</span>" for k, (at, x) in enumerate(parts))
         body = f"<div class=t>{body}</div>" + (f"<div class='s{'' if n == len(parts) - 1 else ' x'}'>{sub}</div>" if sub else "")
         p = draw(body, Path(out).with_stem(f"{Path(out).stem}{n}"), w, h, f"body{{{where}}} .x{{visibility:hidden}} .t{{{letters(f, style)}{'transform:rotate(-4deg);' if big else ''}}} {inks(style)}"
                  f".s{{font-size:{f * (.28 if big else .5):.0f}px;font-weight:800;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .2:.0f}px #000,0 0 {f * .1:.0f}px #000}}")
