@@ -131,6 +131,17 @@ async function route(req) {
     await db.saveJob(job);
     return json({ ok: true });
   }
+  if (at === "POST jobs/:id/copy") {
+    const job = await db.getJob(id); await idle(id);
+    if (job.kind !== "film" || !job.storyboard) throw new HttpError(400, "Only a film with a shot list can be copied.");
+    const title = text((await req.json()).title || `${job.storyboard.title} (copy)`, 120, "Title");
+    const copy = { ...job, id: db.newId(), createdAt: Date.now(), renderId: null, auto: false, storyboard: { ...job.storyboard, title } };
+    await db.saveJob(copy);
+    await db.writeJson(`index/${copy.id}`, { id: copy.id, title, createdAt: copy.createdAt });
+    await db.setStatus(copy.id, { phase: "planning" });
+    await task(req, { kind: "copy", id: copy.id, from: id, url: siteUrl(req) });
+    return json({ id: copy.id }, 201);
+  }
   if (at === "POST jobs/:id/plan") {
     await db.getJob(id); await idle(id);
     await db.setStatus(id, { phase: "planning" });

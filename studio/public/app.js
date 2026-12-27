@@ -199,7 +199,7 @@ async function video(id) {
       const url = URL.createObjectURL(new Blob(parts, { type: "video/mp4" }));
       h("a", { href: url, download: `${(job.storyboard?.title ?? "video").replace(/[^\p{L}\p{N} _-]/gu, "")}.mp4` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }), film.simplified > 0 && h("p", { class: "soft small" }, `${film.simplified} ${film.simplified === 1 ? "step" : "steps"} couldn't be ${job.kind === "film" ? "filmed, so it shows a card" : "animated and shows its key lines"} instead. Change that step below and make it again.`)));
+    }), job.kind === "film" && busyButton("Make a copy", async () => { const { id } = await api("POST", `jobs/${job.id}/copy`, {}); location.hash = `#/video/${id}`; }, "plain"), film.simplified > 0 && h("p", { class: "soft small" }, `${film.simplified} ${film.simplified === 1 ? "step" : "steps"} couldn't be ${job.kind === "film" ? "filmed, so it shows a card" : "animated and shows its key lines"} instead. Change that step below and make it again.`)));
   }
 
   function editor(board, working, status, film) {

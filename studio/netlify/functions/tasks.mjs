@@ -177,6 +177,16 @@ const tasks = {
     const next = { kind: "render", id, renderId: job.renderId, url };
     try { await tasks.render(next); } catch (e) { e.during = next; throw e; }
   },
+  // A second version of a film brings its footage, voices and song along, so none is bought again.
+  async copy({ id, from }) {
+    const keys = [];
+    for (const part of ["clips", "audio", "music"]) keys.push(...await db.listKeys(`jobs/${from}/${part}/`));
+    await pool(keys.filter((k) => !k.endsWith(".order")), 4, async (k) => {
+      const data = await db.readBytes(k);
+      if (data) await db.writeBytes(k.replace(`jobs/${from}/`, `jobs/${id}/`), data);
+    });
+    await db.setStatus(id, { phase: "ready" });
+  },
   async revise({ id, index, insert, instruction, whole }) {
     const job = await db.getJob(id);
     if (whole) {
