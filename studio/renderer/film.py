@@ -7,6 +7,7 @@ logo and web page is drawn here by Chrome and laid over the picture by FFmpeg.
 from __future__ import annotations
 
 import array
+import base64
 import html
 import math
 import os
@@ -87,6 +88,13 @@ body{{display:grid;place-items:center;padding:0 {w * .07:.0f}px {h * .06:.0f}px}
 .box{{padding:{f * .55:.0f}px {f * .8:.0f}px;border:{max(3, f // 18)}px solid {a};border-radius:{f * .3:.0f}px;background:#0008;box-shadow:0 0 {f * .5:.0f}px {a}aa,inset 0 0 {f * .4:.0f}px {a}66;max-width:100%}}
 .t{{font-size:{f}px;font-weight:800;line-height:1.12;text-shadow:0 0 {f * .12:.0f}px {a},0 0 {f * .45:.0f}px {a}}}
 .s{{font-size:{f * .5:.0f}px;font-weight:600;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .3:.0f}px {b}}}"""))]
+    if s["look"] == "serif":
+        parts, plain = groups(s["text"]), bare(s["text"])
+        f = round(min(base * 0.15, base * 0.84 / (max(len(x) for x in plain.split()) * 0.43)))
+        where = "place-content:center" if s.get("place") == "middle" else f"padding-top:{h * .17:.0f}px;align-content:start"
+        return [(on, draw("<div>" + " ".join(f"<span{'' if k == n else ' class=x'}>{serif(x)}</span>" for k, (_, x) in enumerate(parts)) + "</div>", Path(out).with_stem(f"{Path(out).stem}{n}"), w, h,
+                f"{SERIF} body{{display:grid;justify-items:center;padding-inline:{w * .08:.0f}px;{where}}} .x{{visibility:hidden}} div{{font:400 {f}px/.98 Instrument,serif;letter-spacing:-.015em;text-shadow:0 0 {f * .3:.0f}px #0007,0 1px 3px #0006}}"))
+                for n, (on, _) in enumerate(parts)]
     parts, big = groups(s["text"]), s["look"] == "impact"
     f = size_for(bare(s["text"]), base * (0.86 if big else 0.96), 0.24 if big else 0.087, 0.07 if big else 0.034)
     # Slams sit above the middle: an app's buttons run down the right and its caption fills the bottom.
@@ -100,6 +108,14 @@ body{{display:grid;place-items:center;padding:0 {w * .07:.0f}px {h * .06:.0f}px}
                  f".s{{font-size:{f * (.28 if big else .5):.0f}px;font-weight:800;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .2:.0f}px #000,0 0 {f * .1:.0f}px #000}}")
         layers.append((beat_, p))
     return layers
+
+
+SERIF = "".join("@font-face{font-family:Instrument;font-style:%s;src:url(data:font/woff2;base64,%s)}" % (
+    x, base64.b64encode((Path(__file__).parent / "fonts" / f"instrument-serif-latin-400-{x}.woff2").read_bytes()).decode()) for x in ("normal", "italic"))
+
+
+def serif(text):
+    return re.sub(r"\*([^*]+)\*", r"<i>\1</i>", html.escape(text))
 
 
 def groups(text):
@@ -368,9 +384,15 @@ TONE = {  # how each part sounds: the rival is lowered and stands in a big room
     "rival": ("asetrate=48000*0.9,aresample=48000,atempo=1.06,equalizer=f=110:t=q:w=1:g=4", "aecho=0.9:0.75:90|210:0.3|0.18"),
     "narrator": ("equalizer=f=120:t=q:w=1:g=3", "aecho=0.9:0.6:110:0.18"),
     "founder": ("highpass=f=85", "anull"),
+    # As if recorded on a phone in a small room, not in a booth.
+    "real": ("highpass=f=95,equalizer=f=250:t=q:w=1:g=1.5,equalizer=f=3000:t=q:w=1.4:g=1.5,lowpass=f=12500", "aecho=0.95:0.4:17|29:0.11|0.07"),
+    "real2": ("highpass=f=95,equalizer=f=250:t=q:w=1:g=1.5,equalizer=f=3000:t=q:w=1.4:g=1.5,lowpass=f=12500", "aecho=0.95:0.4:17|29:0.11|0.07"),
     "crew": ("highpass=f=130", "aecho=0.9:0.6:70:0.2"),
     "hero": ("highpass=f=90", "aecho=0.9:0.5:55:0.12"),
 }
+
+
+WHOLE = ("real", "real2")
 
 
 def story(render, final, work):
@@ -390,8 +412,8 @@ def story(render, final, work):
         raw.write_bytes(render.studio.call("GET", f"audio/{key}"))
         voice, room = TONE.get(who, TONE["hero"])
         trim = "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.02"
-        run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", f"aresample=48000,aformat=channel_layouts=mono,{trim},areverse,{trim},areverse,{voice},"
-             "acompressor=threshold=0.1:ratio=3:attack=5:release=90:makeup=2", "-ar", "48000", wav])
+        run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", f"aresample=48000,aformat=channel_layouts=mono,{trim},areverse,{trim},areverse,{voice}," +
+             ("acompressor=threshold=0.16:ratio=1.8:attack=15:release=180" if who in WHOLE else "acompressor=threshold=0.1:ratio=3:attack=5:release=90:makeup=2"), "-ar", "48000", wav])
         # Lines are too short for a loudness meter, so match their average level instead.
         gain = max(-20, min(24, -16.5 - mean_level(wav)))
         # A line never talks over the next one: it is spoken a little faster if it must be.
@@ -406,7 +428,10 @@ def story(render, final, work):
     gone = f"min(1,{'+'.join(away)})"
     out = work / "told.mp4"
     # Somebody who talks all the way through sits on top of the song instead of pushing it away.
-    near, muffled = (0.62, 0.2) if any(who == "founder" for *_, who in todo) else (0.82, 0.6)
+    near, muffled = (0.62, 0.2) if any(who == "founder" or who in WHOLE for *_, who in todo) else (0.82, 0.6)
+    if any(who in WHOLE for *_, who in todo):  # the quiet of a real room
+        graph.append(f"anoisesrc=c=brown:a=0.012:r=48000,aformat=channel_layouts=stereo,atrim=duration={at0:.3f}[vroom]")
+        mixed.append("[vroom]")
     graph.append(f"[0:a]asetnsamples=256,asplit[dry][far];[dry]volume='1-{near}*{gone}':eval=frame[near];"
                  f"[far]lowpass=f=420,volume='{muffled}*{gone}':eval=frame[next];"
                  f"[near][next]{''.join(mixed)}amix=inputs={len(mixed) + 2}:normalize=0:duration=first,alimiter=limit=0.92[a]")
@@ -435,6 +460,24 @@ def beat(path, t, hits, clicks=()):
 
 
 _fetching = threading.Lock()
+
+
+def phone(render, i, d, w, h, t, graph, inputs, still, picture):
+    """The user's own footage on a phone that floats over the shot."""
+    s, u = render.steps[i], min(w, h * 9 / 16)
+    sw, sh, rim, gap = round(u * 0.56 / 2) * 2, round(u * 1.07 / 2) * 2, round(u * 0.024), round(u * 0.05)
+    full, tall = sw + 2 * (rim + gap), sh + 2 * (rim + gap)
+    body = draw("<div class=p></div><div class=n></div>", d / "phone.png", full, tall,
+                f".p{{position:absolute;inset:{gap}px;border:{rim}px solid #0b0b0d;border-radius:{rim * 3.2:.0f}px;box-shadow:0 0 0 2px #55565c,0 {gap * .4:.0f}px {gap:.0f}px #000a}}"
+                f".n{{position:absolute;left:50%;top:{gap + rim + sh * .014:.0f}px;width:{sw * .28:.0f}px;height:{sw * .075:.0f}px;border-radius:99px;background:#000;transform:translateX(-50%)}}")
+    inputs += ["-ss", float(s.get("phoneFrom") or 0), "-i", fetch(render, s["phoneClip"], d)]
+    a = sum(x == "-i" for x in inputs) - 1
+    b = still(body)
+    slide = "" if i and render.steps[i - 1].get("phoneClip") else "+H*0.7*pow(max(0,1-t/0.3),3)"
+    graph.append(f"[{a}:v]scale={sw}:-2,pad={sw}:{sh}:0:oh-ih:color=0x150e0a,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS,format=rgba,pad={full}:{tall}:{rim + gap}:{rim + gap}:color=black@0[t0];"
+                 f"[t0][{b}:v]overlay=shortest=1:format=auto,rotate=a='-0.035+0.018*sin(1.7*t+{i})':c=black@0:ow=iw:oh=ih[t1];"
+                 f"[{picture}][t1]overlay=x='(W-w)/2+W*0.008*sin(1.3*t+{i})':y='H*0.5-h/2+H*0.005*cos(1.9*t){slide}':shortest=1[t2]")
+    return "t2"
 
 
 def fetch(render, clip, d):
@@ -654,13 +697,14 @@ def shot(render, i, d):
         uses, at = played(render, i, d)
         # Another shot from the same clip carries on where the last one stopped, framed closer.
         at = min(at, max(0, seconds(clip) - t - 0.05)) if uses else min(1.2, max(0, seconds(clip) - t - 0.1)) if quick else 0
-        close, high = 1 if s.get("own") else (1, 1.3, 1.15)[uses % 3], 0.4
+        plain = s.get("pace") == "plain"  # like a phone video: no zooms, no flashes
+        close, high = 1 if s.get("own") or plain else (1, 1.3, 1.15)[uses % 3], 0.4
         if s.get("from"):
             at = min(float(s["from"]), max(0, seconds(clip) - t - 0.05))
         if s.get("frame") == "top":
             close, high = 1.55, 0.02
         inputs += ["-ss", at, "-i", clip]
-        punch = "," + pulse(render, i, d, marks, w, h, calm=bool(s.get("own")) or bool(i and render.steps[i - 1].get("out") == "flash")) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
+        punch = "" if plain else "," + pulse(render, i, d, marks, w, h, calm=bool(s.get("own")) or bool(i and render.steps[i - 1].get("out") == "flash")) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
         seen = "0:v"
         if s.get("blur"):  # a soft oval over the face, fixed to the footage so every zoom keeps it covered
             b = s["blur"]
@@ -671,6 +715,12 @@ def shot(render, i, d):
             seen = "f5"
         graph.append(f"[{seen}]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*{high},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
+        if s.get("lens") == "fisheye":
+            n = still(draw("<div></div>", d / "lens.png", w, h, f"div{{position:absolute;inset:0;background:radial-gradient(circle {w * .84:.0f}px at 50% 47%,#0000 88%,#0c0608 100%)}}"))
+            graph.append(f"[p0]lenscorrection=k1=-0.42:k2=-0.1:i=bilinear,scale={round(w * 1.0)}:{h},format=rgba[q0];[q0][{n}:v]overlay=shortest=1[q1]")
+            picture = "q1"
+        if s.get("phoneClip"):
+            picture = phone(render, i, d, w, h, t, graph, inputs, still, picture)
         if has_sound(clip):
             sound = 0
     elif s["kind"] == "site":
@@ -724,7 +774,10 @@ def shot(render, i, d):
         look = "caption" if s["kind"] == "site" else s["look"]
         for k, (on, art) in enumerate(words({**s, "look": look}, m, d / "words.png", w, h)):
             n = still(art)
-            if look == "neon":
+            if look == "serif":
+                at = marks[min(on, len(marks) - 1)] if hits else on * 0.42
+                fade, where = f"fade=in:st={at:.3f}:d=0.07:alpha=1" if at else "null", "x=0:y=0"
+            elif look == "neon":
                 fade, where = "fade=in:st=0.25:d=0.35:alpha=1", "x=0:y=0"
             else:
                 # Given beats, words arrive on them. A slam waits for the middle of a longer shot.

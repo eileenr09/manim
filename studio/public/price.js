@@ -40,6 +40,9 @@ export const CAST = {
   rival: { name: "The rival, deep and cold", voice: "Adam", how: "[slow, low, menacing] " },
   narrator: { name: "Trailer narrator", voice: "Brian", how: "[deep movie trailer voice] " },
   founder: { name: "The founder, a young woman", voice: "Jessica", how: "[warm, sincere, upbeat, talking fast] " },
+  // These two say a whole script in one take, which sounds far more like a person than line by line.
+  real: { name: "A real-sounding woman, calm", voice: "Sarah", how: "[casual, conversational] ", whole: true },
+  real2: { name: "A real-sounding woman, livelier", voice: "Aria", how: "[casual, conversational] ", whole: true },
   crew: { name: "Someone shouting", voice: "Callum", how: "[shouting angrily] " },
 };
 export const linesOf = (shots) => [...new Map(shots.filter((s) => s.line?.trim()).map((s) => { const who = CAST[s.who] ? s.who : "hero"; return [`${who}|${s.line.trim()}`, { who, text: s.line.trim() }]; })).values()];

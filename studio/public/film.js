@@ -5,7 +5,7 @@ const money = (d) => d < 0.995 ? `${Math.ceil(d * 100 - 1e-6)}\u00a2` : `$${d.to
 const KINDS = { film: "Film footage, made by AI", code: "Coding battle: editor and fight", headlines: "Newspaper headlines, flashing", site: "Your website, scrolling", card: "Card with logo and words" };
 const PACES = { normal: "One unbroken shot", rapid: "Rapid cuts, on a beat", hold: "Slow build, no beat effects" };
 const OUTS = { cut: "Straight cut", whip: "Whip-pan blur", negative: "Negative flash", black: "Dip to black, before a drop", flash: "Rush in and flash, into a matching punch" };
-const LOOKS = { caption: "Bold caption at the top", neon: "Glowing sign in the middle", impact: "Slams in halfway" };
+const LOOKS = { caption: "Bold caption at the top", neon: "Glowing sign in the middle", impact: "Slams in halfway", serif: "Elegant serif, word by word" };
 
 export const lengthOf = (shots) => shots.reduce((n, s) => n + shotSeconds(s), 0);
 export const engineSelect = (h, id, value) => h("select", { id }, Object.entries(ENGINES).map(([k, e]) => h("option", { value: k, selected: k === value }, e.name)));

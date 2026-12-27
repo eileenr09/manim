@@ -185,6 +185,10 @@ async function route(req) {
     await task(req, { kind: "render", id, renderId: job.renderId, url: siteUrl(req) });
     return json({ ok: true }, 202);
   }
+  if (parts[2] === "lines" && req.method === "GET") { // when each word of the spoken lines falls
+    const keys = (await db.listKeys(`jobs/${id}/audio/`)).filter((k) => k.endsWith(".ok"));
+    return json((await Promise.all(keys.map((k) => db.readJson(k)))).filter((x) => x?.words));
+  }
   // A shot can use the user's own footage. It arrives in pieces and is kept like a bought clip.
   if (parts[2] === "clip" && /^[0-9a-f]{24}$/.test(parts[3] ?? "")) {
     const job = await db.getJob(id), at = `jobs/${id}/clips/${parts[3]}`; await idle(id);

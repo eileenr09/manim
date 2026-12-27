@@ -133,7 +133,7 @@ async function makeLines(t, job) {
       try { r = await film.checkClip(x.ticket); } catch (e) { await db.remove(`${x.at}.order`); await db.addCost(t.id, -x.price); throw e; }
       if (!r) continue;
       if (r.failed) { await db.remove(`${x.at}.order`); await db.addCost(t.id, -x.price); throw new Error(`The voice wouldn't say "${x.text}". Change that line and try again.`); }
-      await db.writeBytes(x.at, await film.downloadClip(r.url)); await db.writeJson(`${x.at}.ok`, x.done = true);
+      await db.writeBytes(x.at, await film.downloadClip(r.url)); await db.writeJson(`${x.at}.ok`, x.done = { text: x.text, words: r.words ?? null });
     }
     if (todo.some((x) => !x.done)) await pause(Number(process.env.FILM_POLL_MS) || 2000);
   }
@@ -143,10 +143,15 @@ async function makeLines(t, job) {
 async function renderFilm(t, job) {
   const { steps: shots, ...style } = job.storyboard, clips = await makeClips(t, job);
   if (!clips) return;
+  const phones = {};
+  for (const key of new Set(shots.map((s) => s.phone).filter(Boolean))) {
+    phones[key] = await db.readJson(`jobs/${t.id}/clips/${key}.ok`);
+    if (!phones[key]) throw new Error("The clip for the phone didn't arrive in full. Add it again.");
+  }
   const lines = await makeLines(t, job), steps = [];
   for (const [i, shot] of shots.entries()) {
     const say = shot.say && job.voice !== "none" ? [shot.say] : [];
-    steps.push({ ...shot, say, audio: await voiceOver(job, say), clip: clips[i], spoken: lines.get(`${shot.who}|${shot.line?.trim()}`) ?? null });
+    steps.push({ ...shot, say, audio: await voiceOver(job, say), clip: clips[i], phoneClip: shot.phone ? { key: shot.phone, pieces: phones[shot.phone].pieces } : null, spoken: lines.get(`${shot.who}|${shot.line?.trim()}`) ?? null });
   }
   if (!(await current(t))) return;
   await db.writeJson(`jobs/${t.id}/manifest`, { kind: "film", renderId: t.renderId, voice: job.voice, resolution: job.resolution, shape: job.shape, links: job.links, beat: job.beat ?? 120, drums: job.drums !== false, music: job.music ?? null, ...style, steps });

@@ -5,7 +5,7 @@ import { cleanLink } from "./links.mjs";
 
 const str = { type: "string" };
 const obj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-export const KINDS = ["film", "code", "headlines", "site", "card"], LOOKS = ["caption", "neon", "impact"], PACES = ["normal", "rapid"], MODELS = ["same", ...Object.keys(ENGINES)], MOST = 40;
+export const KINDS = ["film", "code", "headlines", "site", "card"], LOOKS = ["caption", "neon", "impact", "serif"], PACES = ["normal", "rapid"], MODELS = ["same", ...Object.keys(ENGINES)], MOST = 40;
 export const SHOT = obj({
   title: str, kind: { type: "string", enum: KINDS }, seconds: { type: "number" }, show: str,
   code: str, text: str, sub: str, look: { type: "string", enum: LOOKS }, pace: { type: "string", enum: PACES }, engine: { type: "string", enum: MODELS }, say: str, link: str,
@@ -65,14 +65,16 @@ export function cleanShot(s, links) {
     title: cut(s?.title, 80) || "Shot", kind, seconds: Math.round(Math.max(0.3, Math.min(10, Number(s?.seconds) || 4)) * 100) / 100,
     code: kind === "code" ? code || "def solve(values):\n    best = 0\n    for v in values:\n        best = max(best, v)\n    return best" : "",
     engine: Object.hasOwn(ENGINES, s?.engine ?? "") ? s.engine : "same",
-    pace: kind === "film" && ["rapid", "hold"].includes(s?.pace) ? s.pace : "normal",
+    pace: kind === "film" && ["rapid", "hold", "plain"].includes(s?.pace) ? s.pace : "normal",
     show: cut(s?.show, 3000), text: cut(s?.text, 90) || (kind === "headlines" ? cut(s?.title, 40) || "Breaking" : kind === "code" ? "Run tests & attack" : ""), sub: cut(s?.sub, 90), look: LOOKS.includes(s?.look) ? s.look : "caption",
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
     out: ["whip", "negative", "black", "flash"].includes(s?.out) ? s.out : "cut", // how the shot ends when the song leads
     from: Math.max(0, Math.min(9, Number(s?.from) || 0)), frame: s?.frame === "top" ? "top" : "full", blur: hidden(s?.blur), // seconds into the clip, and which part of the picture
     cap: kind === "code" ? cut(s?.cap, 90) : "", // words over a coding battle; after a "|", what they change to on the first hit
+    phone: kind === "film" && /^[0-9a-f]{24}$/.test(s?.phone ?? "") ? s.phone : "", phoneFrom: Math.max(0, Math.min(20, Number(s?.phoneFrom) || 0)), // the user's own footage, playing on a phone that floats over the shot
+    lens: s?.lens === "fisheye" ? "fisheye" : "", place: s?.place === "middle" ? "middle" : "top",
     own, mute: s?.mute === true, // the clip's own sound is left out
-    line: cut(s?.line, 120), who: Object.hasOwn(CAST, s?.who ?? "") ? s.who : "hero", lineAt: Math.max(0, Math.min(16, Number(s?.lineAt) || 0)), // spoken behind the shot, from this beat of it
+    line: cut(s?.line, CAST[s?.who]?.whole ? 700 : 120), who: Object.hasOwn(CAST, s?.who ?? "") ? s.who : "hero", lineAt: Math.max(0, Math.min(16, Number(s?.lineAt) || 0)), // spoken behind the shot, from this beat of it
     take: Math.max(0, Math.min(99, Math.trunc(Number(s?.take)) || 0)), // raised to film the same words again
   };
 }
@@ -126,7 +128,7 @@ function reason(text) {
   return (typeof d === "string" ? d : JSON.stringify(d?.msg ?? d?.message ?? "no reason given")).slice(0, 300) || "no reason given";
 }
 // A spoken line, performed by ElevenLabs at fal.ai.
-export const lineRequest = ({ who, text }) => ({ model: "elevenlabs/tts/eleven-v4", input: { text: CAST[who].how + text, voice: CAST[who].voice, stability: 0.35, output_format: "mp3_44100_128" } });
+export const lineRequest = ({ who, text }) => CAST[who].whole ? ({ model: "elevenlabs/tts/eleven-v4", input: { text: CAST[who].how + text, voice: CAST[who].voice, stability: 0.4, timestamps: true, output_format: "mp3_44100_192" } }) : ({ model: "elevenlabs/tts/eleven-v4", input: { text: CAST[who].how + text, voice: CAST[who].voice, stability: 0.35, output_format: "mp3_44100_128" } });
 export async function submitClip({ model, input }) {
   const r = await fal(`${base()}/${model}`, { method: "POST", body: JSON.stringify(input) });
   return { status: r.status_url, result: r.response_url };
@@ -139,7 +141,7 @@ export async function checkClip(ticket) {
   if (s.error && UNSAFE.test(JSON.stringify(s))) return { failed: true };
   try {
     const made = await fal(ticket.result), url = made.video?.url ?? made.audio?.url;
-    if (url) return { url };
+    if (url) return { url, words: made.timestamps ?? null };
     throw Object.assign(new Error(`fal couldn't make a clip. fal says: "${reason(JSON.stringify(s))}"`), { rejected: true });
   } catch (e) { if (e.again || e.name === "TimeoutError" || e instanceof TypeError) return null; if (e.refused) return { failed: true }; throw e; }
 }
