@@ -234,6 +234,8 @@ async function video(id) {
     const engine = isFilm && engineSelect(h, "eng", job.engine);
     const voice = isFilm ? filmVoices(h, "voice", voices, job.voice) : h("select", { id: "voice" }, voices.map((v) => h("option", { value: v.id, selected: v.id === job.voice }, v.name)));
     const res = isFilm ? sizeSelect(h, "res", job.resolution) : h("select", { id: "res" }, h("option", { value: "1080" }, "Full HD (1080p)"), h("option", { value: "720", selected: job.resolution === "720" }, "Quick draft (720p)"));
+    const pulse = isFilm && h("input", { type: "number", id: "beat", min: 60, max: 200, value: job.beat ?? 120 });
+    const drums = isFilm && h("select", { id: "drums" }, h("option", { value: "on" }, "On"), h("option", { value: "off", selected: job.drums === false }, "Off, I'll add a sound"));
     const reprice = () => { if (isFilm) cost.textContent = priceLine(engine.value, res.value, board.steps); };
     if (isFilm) { engine.addEventListener("input", reprice); res.addEventListener("input", reprice); reprice(); }
     return h("div", { class: "field" }, h("h2", {}, isFilm ? "Shot list, about " : "Storyboard, about ", length), h("p", { class: "soft" }, "Edit anything here before you make the video. Changes save as you type."),
@@ -241,8 +243,8 @@ async function video(id) {
       steps,
       status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, `Writing a new ${noun}.`)
         : !working && h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, `Add a ${noun} at the end`), ask(`Add ${noun}`, isFilm ? "What should the new shot show?" : "What should the new step teach?", board.steps.length, true))),
-      !working && h("div", { class: "bar" }, isFilm && h("div", {}, h("label", { htmlFor: "eng" }, "Film model"), engine), h("div", {}, h("label", { htmlFor: "voice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "res" }, "Picture"), res),
-        busyButton("Make the video", async () => { await save(); await api("POST", `jobs/${id}/render`, { voice: voice.value, resolution: res.value, ...(isFilm && { engine: engine.value }) }); scrollTo(0, 0); await refresh(); }), isFilm && cost));
+      !working && h("div", { class: "bar" }, isFilm && [h("div", {}, h("label", { htmlFor: "eng" }, "Film model"), engine), h("div", {}, h("label", { htmlFor: "beat" }, "Beats per minute"), pulse), h("div", {}, h("label", { htmlFor: "drums" }, "Drums on rapid cuts"), drums)], h("div", {}, h("label", { htmlFor: "voice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "res" }, "Picture"), res),
+        busyButton("Make the video", async () => { await save(); await api("POST", `jobs/${id}/render`, { voice: voice.value, resolution: res.value, ...(isFilm && { engine: engine.value, beat: Number(pulse.value), drums: drums.value === "on" }) }); scrollTo(0, 0); await refresh(); }), isFilm && cost));
   }
   await tick();
 }

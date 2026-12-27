@@ -5,7 +5,7 @@ import { voices, validVoice } from "../../server/voice.mjs";
 import { provider, NO_AI } from "../../server/ai.mjs";
 import { groqModel, perMinute } from "../../server/groq.mjs";
 import { githubState } from "../../server/github.mjs";
-import { NO_FILM, cleanFilm, engineOk, filmLimit, hasFilm } from "../../server/film.mjs";
+import { NO_FILM, beatOf, cleanFilm, engineOk, filmLimit, hasFilm } from "../../server/film.mjs";
 import { cleanLink } from "../../server/links.mjs";
 
 export const config = { path: "/api/*", rateLimit: { windowSize: 60, windowLimit: 300, aggregateBy: ["ip", "domain"] } };
@@ -147,6 +147,7 @@ async function route(req) {
     const b = await req.json();
     const isFilm = job.kind === "film";
     if (!validVoice(b.voice) && !(isFilm && b.voice === "none")) throw new HttpError(400, "Pick a voice.");
+    if (isFilm) { job.beat = beatOf(b.beat ?? job.beat); job.drums = (b.drums ?? job.drums) !== false; }
     if (isFilm && job.storyboard.steps.some((s) => s.kind === "film")) {
       if (!hasFilm()) throw new HttpError(503, NO_FILM);
       if (b.engine && !engineOk(b.engine)) throw new HttpError(400, "Pick a film model.");

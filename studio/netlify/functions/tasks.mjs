@@ -106,7 +106,7 @@ async function renderFilm(t, job) {
     steps.push({ ...shot, say, audio: await voiceOver(job, say), clip: clips[i] });
   }
   if (!(await current(t))) return;
-  await db.writeJson(`jobs/${t.id}/manifest`, { kind: "film", renderId: t.renderId, voice: job.voice, resolution: job.resolution, shape: job.shape, links: job.links, ...style, steps });
+  await db.writeJson(`jobs/${t.id}/manifest`, { kind: "film", renderId: t.renderId, voice: job.voice, resolution: job.resolution, shape: job.shape, links: job.links, beat: job.beat ?? 120, drums: job.drums !== false, ...style, steps });
   await db.setStatus(t.id, { phase: "queued", renderId: t.renderId });
   await startRender({ job_id: t.id, render_id: t.renderId, studio_url: t.url, kind: "film" });
 }

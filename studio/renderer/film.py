@@ -154,7 +154,6 @@ def capture(link, d, w, h):
 
 
 # -- rapid edits -------------------------------------------------------------
-CUT = 0.5  # seconds between cuts, which is also the beat (120 a minute)
 PAPERS = ["THE MORNING LANTERN", "EVENING COPPERPLATE", "THE HARBOUR ROOSTER", "NORTHERN TEAPOT", "THE WEEKLY UMBRELLA", "THE LATE EDITION, LATER",
           "THE QUIET TRUMPET", "OLD TOWN SEMAPHORE", "THE BRASS BUTTON", "THE SECOND OPINION"]
 LINES = ["The meeting ended when the biscuits did.", "Nobody could say who had moved the ladder.", "A second kettle was brought in as a precaution.",
@@ -231,13 +230,29 @@ def fetch(render, clip, d):
     return path
 
 
-def rapid(own, earlier, t, seed):
+def timing(render, i, d):
+    """How long shot i lasts, and when its beats fall. Every shot is a whole number
+    of beats, counted from the start of the video, so cuts never drift off a song."""
+    beat = 60 / (render.m.get("beat") or 120)
+
+    def beats(n):
+        voice = d.parent / f"step{n}" / "beat0.wav"
+        spoken = seconds(voice) + 0.45 if voice.is_file() else 0
+        return max(1, round(float(render.steps[n]["seconds"]) / beat), math.ceil(spoken / beat - 0.01))
+
+    first, count = sum(beats(n) for n in range(i)), beats(i)
+    marks = [round((first + k) * beat * FPS) for k in range(count + 1)]  # in whole frames
+    return (marks[-1] - marks[0]) / FPS, [(m - marks[0]) / FPS for m in marks]
+
+
+def rapid(own, earlier, marks, seed):
     """The list of cuts: (clip, where it starts, how long, zoom)."""
-    rnd, n, cuts, seen = random.Random(seed), math.ceil(t / CUT - 0.01), [], 0
+    rnd, n, cuts, seen = random.Random(seed), len(marks) - 1, [], 0
+    CUT = marks[1]
     mine = [k for k in range(n) if not (earlier and k % 3 == 1)]
     room = max(0, seconds(own) - CUT - 0.1)
     for k in range(n):
-        long = min(CUT, t - k * CUT)
+        long = marks[k + 1] - marks[k]
         if k in mine:
             # Forward through the clip, so that the action still builds and lands.
             clip, at = own, room * seen / max(1, len(mine) - 1)
@@ -245,7 +260,7 @@ def rapid(own, earlier, t, seed):
         else:
             clip = rnd.choice(earlier)
             at = rnd.uniform(0.2, 1) * max(0, seconds(clip) - CUT - 0.1)
-        cuts.append((clip, round(at, 3), round(long, 3), (1.0, 1.22, 1.08, 1.3)[k % 4]))
+        cuts.append((clip, round(at, 3), round(long, 4), (1.0, 1.22, 1.08, 1.3)[k % 4]))
     return cuts
 
 
@@ -257,7 +272,7 @@ def shot(render, i, d):
     w, h = (h * 16 // 9, h) if m["shape"] == "16:9" else (h, h * 16 // 9)
     voice = d / "beat0.wav"
     spoken = seconds(voice) if voice.is_file() else 0
-    t = round(max(float(s["seconds"]), spoken + 0.45), 2)
+    t, marks = timing(render, i, d)
     inputs, graph, sound, drums = [], [], None, None
 
     def still(p):
@@ -266,7 +281,7 @@ def shot(render, i, d):
 
     picture = None
     if s["kind"] == "headlines":
-        pages, page = clippings(s["text"], d, w, h, 20), 0.1
+        pages, page = clippings(s["text"], d, w, h, 20), marks[1] / 4  # four pages to a beat
         n = max(1, round(t / page) - 4)  # the last page stays for a moment
         order = [pages[(k * 7) % len(pages)] for k in range(n)]
         listing = d / "pages.txt"
@@ -274,17 +289,17 @@ def shot(render, i, d):
         inputs += ["-f", "concat", "-safe", "0", "-i", listing]
         graph.append(f"[0:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},scale=w='trunc({w}*(1+0.1*t/{t})/2)*2':h=-2:eval=frame,crop={w}:{h},format=rgba[p0]")
         picture = "p0"
-        drums = beat(d / "beat.wav", t, [k * CUT for k in range(math.ceil(t / CUT - 0.01))], [k * page for k in range(n)])
+        drums = beat(d / "beat.wav", t, marks[:-1], [k * page for k in range(n)])
     elif s["kind"] == "film" and s["clip"] and s.get("pace") == "rapid":
         own = fetch(render, s["clip"], d)
-        cuts = rapid(own, [fetch(render, x["clip"], d) for x in render.steps[:i] if x["clip"]], t, i)
+        cuts = rapid(own, [fetch(render, x["clip"], d) for x in render.steps[:i] if x["clip"]], marks, i)
         for k, (clip, at, long, zoom) in enumerate(cuts):
             inputs += ["-ss", at, "-t", long + 0.2, "-i", clip]
             graph.append(f"[{k}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=duration={long},setpts=PTS-STARTPTS,"
                          f"scale=w='trunc({w}*({zoom}+0.14*exp(-9*t))/2)*2':h=-2:eval=frame,crop={w}:{h},eq=brightness='0.22*exp(-16*t)':eval=frame,setsar=1[k{k}]")
         graph.append("".join(f"[k{k}]" for k in range(len(cuts))) + f"concat=n={len(cuts)}:v=1,format=rgba[p0]")
         picture = "p0"
-        drums = beat(d / "beat.wav", t, [k * CUT for k in range(len(cuts))])
+        drums = beat(d / "beat.wav", t, marks[:-1])
         if has_sound(own):  # the clip's sound runs on underneath: chopping it up only crackles
             inputs += ["-i", own]
             sound = len(cuts)
@@ -347,7 +362,7 @@ def shot(render, i, d):
         graph.append(f"[{sound}:a]{tidy},apad,atrim=duration={t},afade=in:d=0.05,afade=out:st={t - 0.15:.2f}:d=0.15,volume={0.28 if spoken else 0.9}[a0]")
     else:
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={t}[a0]")
-    if drums:
+    if drums and m.get("drums", True):
         inputs += ["-i", drums]
         n = sum(x == "-i" for x in inputs) - 1
         graph[-1] = graph[-1].removesuffix("[a0]") + "[a9]"

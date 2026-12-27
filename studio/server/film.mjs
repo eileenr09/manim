@@ -16,7 +16,7 @@ export const FILM_DIRECTOR = `You direct short videos for social media: ads, pro
 
 A video is a list of shots. Each shot is:
 - title: two to four words naming the shot, for the editing screen only.
-- kind: "film" (footage made by an AI video model), "headlines" (invented newspaper clippings that flicker past about ten a second, with the same words highlighted in yellow and locked in the centre of every one), "site" (a real screenshot of one of the given links, scrolling inside a browser window) or "card" (a designed end card with the logo and words).
+- kind: "film" (footage made by an AI video model), "headlines" (invented newspaper clippings that flicker past about eight a second, with the same words highlighted in yellow and locked in the centre of every one), "site" (a real screenshot of one of the given links, scrolling inside a browser window) or "card" (a designed end card with the logo and words).
 - seconds: 1 to 8. Most shots are 3 to 5, or 1.5 to 3 in a rapid edit.
 - pace: "rapid" chops a film shot into cuts of half a second with zooms and a beat, mixed with glimpses of the film shots before it. Use it for hype edits, fights and montages, with lengths in whole or half seconds. "normal" is one unbroken shot, and is used for everything that isn't film.
 - show: for "film", the prompt for the video model. For the others, "".
@@ -29,6 +29,8 @@ A video is a list of shots. Each shot is:
 How to write "show" for the video model:
 - One flowing paragraph of 50 to 120 words in the present tense: the subject and what they do, moment by moment, then the setting, the light and colours, the camera angle and one camera movement, then the sounds.
 - The model sees only this one shot and remembers nothing. Describe a returning person, creature or place in the same full words every time.
+- Only the first few seconds of the footage are used, as long as the shot, so the action starts on the first frame.
+- When the request wants somebody to talk, shout or react, write the exact words in quotes and how they sound, such as: he slams the desk and roars, "One more!" At most five words, spoken straight away, in a "normal" pace shot so that the lips match. Put the same words in "text", because some film models are silent.
 - One continuous action in one place. No cuts, no montage.
 - Never ask for readable words, signs, logos, screens full of text or interfaces: the model garbles lettering. Words belong in "text", and the real product belongs in a "site" shot.
 - Only invented people. Never a real person, a celebrity, or a character or brand somebody else owns.
@@ -117,4 +119,6 @@ export async function downloadClip(url) {
   if (!r.ok) throw new Error("A finished clip couldn't be downloaded from fal. Make the video again: you won't pay for it twice.");
   return Buffer.from(await r.arrayBuffer());
 }
+// Cuts land on this beat, so an edit can be matched to a sound added later.
+export const beatOf = (v) => Math.max(60, Math.min(200, Math.round(Number(v)) || 120));
 export const engineOk = (e) => Object.hasOwn(ENGINES, e ?? "");
