@@ -269,6 +269,8 @@ class Render:
               "-movflags", "+faststart", final)
         if self.m.get("music"):
             film.score(self, final, chapters, WORK)
+        if self.m.get("kind") == "film":
+            film.shouts(self, final, WORK)
         return final, chapters, "WEBVTT\n\n" + "\n".join(cues)
 
     def upload(self, final, chapters, vtt):

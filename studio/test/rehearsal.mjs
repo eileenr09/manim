@@ -29,16 +29,18 @@ syncBuiltinESMExports();
 // a prompt with the word REFUSE is turned down, as a real model might.
 const clipFile = process.env.FAKE_CLIP || join(await mkdtemp(join(tmpdir(), "clip-")), "clip.mp4");
 if (!process.env.FAKE_CLIP) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=24:d=6", "-f", "lavfi", "-i", "sine=220:d=6", "-shortest", "-pix_fmt", "yuv420p", clipFile]);
+if (!process.env.FAKE_SHOUT) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "aevalsrc='gt(t,0.3)*0.5*sin(2*PI*500*t)':d=0.9", process.env.FAKE_SHOUT = `${clipFile}.mp3`]);
 const orders = [];
 async function fal(rq, path, body) {
   if (rq.headers.authorization !== "Key x") return new Response("no", { status: 401 });
   if (rq.method === "POST") {
-    const n = orders.push({ at: Date.now(), refuse: /REFUSE/.test(body) }) - 1;
+    const n = orders.push({ voice: path.includes("eleven"), at: Date.now(), refuse: /REFUSE/.test(body) }) - 1;
     console.log("fal order", n + 1, path, body.toString().slice(0, 160));
     return Response.json({ request_id: `${n}`, status_url: `${site}/fake-fal/requests/${n}/status`, response_url: `${site}/fake-fal/requests/${n}` });
   }
   const o = orders[Number(/requests\/(\d+)/.exec(path)[1])], ready = Date.now() - o.at > 2000;
   if (path.endsWith("/status")) return Response.json({ status: ready ? "COMPLETED" : "IN_PROGRESS", ...(ready && o.refuse && { error: "content policy" }) });
+  if (o.voice) return Response.json({ audio: { url: `${site}/fake-shout.mp3` } });
   return Response.json({ video: { url: `${site}/fake-clip.mp4` } });
 }
 
@@ -91,6 +93,7 @@ http.createServer(async (rq, rs) => {
   const req = () => new Request(url, { method: rq.method, headers: rq.headers, body: body.length ? body : undefined });
   if (p.startsWith("/fake-groq")) { await new Promise((r) => setTimeout(r, 400)); return send(groq(JSON.parse(body))); }
   if (p.startsWith("/fake-fal")) return send(await fal(rq, p, body));
+  if (p === "/fake-shout.mp3") return send(new Response(await readFile(process.env.FAKE_SHOUT)));
   if (p === "/fake-clip.mp4") return send(new Response(await readFile(clipFile)));
   if (p === "/fake-identity") {
     const value = await new jose.SignJWT({ repository: repo, workflow_ref: `${repo}/.github/workflows/render-video.yml@refs/heads/main` })

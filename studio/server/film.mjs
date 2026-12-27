@@ -1,6 +1,6 @@
 // Short film-style videos: ads, promos and stories from a prompt and links.
 import { createHash } from "node:crypto";
-import { ENGINES, clipSeconds, engineFor } from "../public/price.js";
+import { ENGINES, SHOUT_TAG, clipSeconds, engineFor } from "../public/price.js";
 import { cleanLink } from "./links.mjs";
 
 const str = { type: "string" };
@@ -69,6 +69,7 @@ export function cleanShot(s, links) {
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
     out: ["whip", "negative", "black"].includes(s?.out) ? s.out : "cut", // how the shot ends when the song leads
     mute: s?.mute === true, // the clip's own sound is left out
+    shout: cut(s?.shout, 40), shoutAt: Math.max(0, Math.min(16, Number(s?.shoutAt) || 0)), // screamed behind the shot, on this beat of it
     take: Math.max(0, Math.min(99, Math.trunc(Number(s?.take)) || 0)), // raised to film the same words again
   };
 }
@@ -118,6 +119,9 @@ function reason(text) {
   if (Array.isArray(d)) d = d.map((x) => [x?.loc?.filter?.((l) => l !== "body").join("."), x?.msg].filter(Boolean).join(": ")).join("; ");
   return (typeof d === "string" ? d : JSON.stringify(d?.msg ?? d?.message ?? "no reason given")).slice(0, 300) || "no reason given";
 }
+// Shouts, performed by ElevenLabs at fal.ai. Two voices together sound like a corner crew.
+export const SHOUTERS = ["Callum", "Charlie"];
+export const shoutRequest = (text, voice) => ({ model: "elevenlabs/tts/eleven-v4", input: { text: `${SHOUT_TAG}${text}`, voice, stability: 0.15, output_format: "mp3_44100_128" } });
 export async function submitClip({ model, input }) {
   const r = await fal(`${base()}/${model}`, { method: "POST", body: JSON.stringify(input) });
   return { status: r.status_url, result: r.response_url };
@@ -129,7 +133,7 @@ export async function checkClip(ticket) {
   if (s.status !== "COMPLETED") return null;
   if (s.error && UNSAFE.test(JSON.stringify(s))) return { failed: true };
   try {
-    const url = (await fal(ticket.result)).video?.url;
+    const made = await fal(ticket.result), url = made.video?.url ?? made.audio?.url;
     if (url) return { url };
     throw Object.assign(new Error(`fal couldn't make a clip. fal says: "${reason(JSON.stringify(s))}"`), { rejected: true });
   } catch (e) { if (e.again || e.name === "TimeoutError" || e instanceof TypeError) return null; if (e.refused) return { failed: true }; throw e; }

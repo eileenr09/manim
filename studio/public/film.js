@@ -1,5 +1,5 @@
 // The pages for film-style videos: the form, and the shot list.
-import { ENGINES, clipPrice, filmPrice, isFilmed, shotSeconds } from "/price.js";
+import { shoutsPrice, ENGINES, clipPrice, filmPrice, isFilmed, shotSeconds } from "/price.js";
 
 const money = (d) => d < 0.995 ? `${Math.ceil(d * 100 - 1e-6)}\u00a2` : `$${d.toFixed(2)}`;
 const KINDS = { film: "Film footage, made by AI", code: "Coding battle: editor and fight", headlines: "Newspaper headlines, flashing", site: "Your website, scrolling", card: "Card with logo and words" };
@@ -57,13 +57,14 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
     s.kind === "code" && h("div", { class: "shot" }, box("New footage for the fight (leave empty to reuse your rapid film shot for free)", "show", { maxLength: 3000, rows: 2 }, "textarea")),
     h("div", { class: "cols shot" }, box({ code: "Button", card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box({ card: "Button or web address", code: "Result after the hit" }[s.kind] ?? "Smaller second line", "sub", { type: "text", maxLength: 90 })),
     h("div", { class: "shot" }, box("The narrator says", "say", { type: "text", maxLength: 400 })),
+    job.music?.lead && h("div", { class: "cols shot" }, box("Screamed behind it, such as HIT HIM!", "shout", { type: "text", maxLength: 40 }), box("On which beat of the shot (0 is the cut)", "shoutAt", { type: "number", min: 0, max: 16, step: 1 })),
     isFilmed(s) && !working && h("label", { class: "check shot" }, h("input", { type: "checkbox", checked: Boolean(s.mute), onchange: (e) => { s.mute = e.target.checked; changed(); } }), "Leave out this clip's own sound"),
   ];
 }
 
 export const priceLine = (engine, res, shots) => {
   const n = shots.filter(isFilmed).length;
-  return n ? `Up to ${money(filmPrice(engine, res, shots))} at fal for ${n} film ${n === 1 ? "shot" : "shots"}. Shots you haven't changed since the last time are free.` : "Free: there are no film shots.";
+  return n ? `Up to ${money(filmPrice(engine, res, shots) + shoutsPrice(shots))} at fal for ${n} film ${n === 1 ? "shot" : "shots"}. Shots you haven't changed since the last time are free.` : "Free: there are no film shots.";
 };
 
 export function reworkBox({ h, api, toast, job, save, refresh, beat }) {

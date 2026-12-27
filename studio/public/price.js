@@ -33,3 +33,7 @@ export const filmPrice = (engine, resolution, shots) => {
     return n + clipPrice(engine, resolution, s);
   }, 0);
 };
+// Shouts are performed by two voices, and billed by the letter, stage direction included.
+export const SHOUT_TAG = "[shouting angrily] ";
+export const shoutPrice = (text) => 2 * (SHOUT_TAG.length + text.length) * 0.08 / 1000;
+export const shoutsPrice = (shots) => [...new Set(shots.map((s) => s.shout?.trim()).filter(Boolean))].reduce((n, t) => n + shoutPrice(t), 0);

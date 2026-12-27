@@ -288,6 +288,45 @@ def score(render, final, chapters, work):
     out.replace(final)
 
 
+def shouts(render, final, work):
+    """Screams from the corner, each landing exactly on its beat. The song steps back for them."""
+    todo, at0, beat = [], 0.0, 60 / (render.m.get("beat") or 120)
+    for i, s in enumerate(render.steps):
+        long, marks = timing(render, i, work / f"step{i}")
+        if s.get("shouts"):
+            k = int(s.get("shoutAt") or 0)
+            todo.append((at0 + (marks[k] if k < len(marks) else k * beat), s["shouts"]))
+        at0 += long
+    if not todo:
+        return
+    inputs, graph, mixed, ducks = [], [], [], []
+    for at, keys in todo:
+        longest = 0
+        for v, key in enumerate(keys):
+            raw, wav = work / f"shout-{key}.mp3", work / f"shout-{key}.wav"
+            if not wav.is_file():
+                raw.write_bytes(render.studio.call("GET", f"audio/{key}"))
+                # Cut the silence before and after, so the first sound is the beat; then grit and weight.
+                trim = "silenceremove=start_periods=1:start_threshold=-34dB:start_silence=0.01"
+                run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", f"aresample=48000,aformat=channel_layouts=mono,{trim},areverse,{trim},areverse,"
+                     "highpass=f=130,acompressor=threshold=0.08:ratio=6:attack=2:release=60:makeup=6,equalizer=f=2600:t=q:w=1:g=5,asoftclip=type=tanh:threshold=0.8,"
+                     "atrim=duration=1.7,loudnorm=I=-11:TP=-1:LRA=7,aresample=48000", "-ar", "48000", wav])
+            longest = max(longest, seconds(wav))
+            n = len(inputs) // 2 + 1
+            inputs += ["-i", wav]
+            left, right = ((1, 0.55), (0.5, 0.9))[v % 2]
+            late = max(0, round((at - 0.012 + 0.018 * v) * 48000))
+            graph.append(f"[{n}:a]pan=stereo|c0={left}*c0|c1={right}*c0,aecho=0.9:0.7:70|141:0.28|0.16,volume={(1.0, 0.7)[v % 2]},adelay={late}S:all=1[v{n}]")
+            mixed.append(f"[v{n}]")
+        ducks.append(f"between(t,{max(0, at - 0.03):.3f},{at + min(longest, 1.2):.3f})")
+    out = work / "shouted.mp4"
+    graph.append(f"[0:a]asetnsamples=512,volume='1-0.5*min(1,{'+'.join(ducks)})':eval=frame[bed]")
+    graph.append(f"[bed]{''.join(mixed)}amix=inputs={len(mixed) + 1}:normalize=0:duration=first,alimiter=limit=0.92[a]")
+    run(["ffmpeg", "-v", "error", "-y", "-i", final, *inputs, "-filter_complex", ";".join(graph),
+         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
+    out.replace(final)
+
+
 def beat(path, t, hits, clicks=()):
     """A drum on every cut and a tick on every page, so an edit has a pulse without a song."""
     rate, rnd = 48000, random.Random(7)
