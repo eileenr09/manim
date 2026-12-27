@@ -55,6 +55,7 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
     s.kind === "code" && h("div", { class: "shot" }, box("New footage for the fight (leave empty to reuse your rapid film shot for free)", "show", { maxLength: 3000, rows: 2 }, "textarea")),
     h("div", { class: "cols shot" }, box({ code: "Button", card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box({ card: "Button or web address", code: "Result after the hit" }[s.kind] ?? "Smaller second line", "sub", { type: "text", maxLength: 90 })),
     h("div", { class: "shot" }, box("The narrator says", "say", { type: "text", maxLength: 400 })),
+    isFilmed(s) && !working && h("label", { class: "check shot" }, h("input", { type: "checkbox", checked: Boolean(s.mute), onchange: (e) => { s.mute = e.target.checked; changed(); } }), "Leave out this clip's own sound"),
   ];
 }
 
@@ -102,18 +103,30 @@ export async function findBeat(data) {
   return { bpm, phase, length: audio.duration };
 }
 
+// "0:54.1-1:07.6, 1:21-1:34" as [from, to] pairs in seconds.
+export function songParts(text) {
+  const secs = (x) => x.trim().split(":").reduce((n, v) => n * 60 + Number(v), 0);
+  return text.split(",").filter((x) => x.trim()).map((x) => {
+    const [a, b] = x.split(/[-\u2013]/).map(secs);
+    if (!(a >= 0 && b > a)) throw new Error("Write each part of the song as start-end, such as 0:54-1:07.");
+    return [a, b];
+  });
+}
+
 export function musicBox({ h, api, toast, job, working, refresh, save }) {
   const start = h("input", { type: "number", id: "mstart", min: 0, step: 0.1, value: 0, disabled: working });
+  const parts = h("input", { type: "text", id: "mparts", placeholder: "0:54.1-1:07.6, 1:21-1:34", disabled: working }), lead = h("input", { type: "checkbox", disabled: working });
   const said = h("p", { class: "soft small", role: "status", style: "margin-top:8px" });
   const file = h("input", { type: "file", id: "mfile", accept: "audio/*,.mp3,.m4a,.wav", disabled: working, onchange: async () => {
     const f = file.files[0]; if (!f) return;
     try {
       if (f.size > 36e6) throw new Error("Music files can be up to 36 MB.");
+      const cuts = songParts(parts.value);
       said.textContent = "Listening for the beat"; await save();
       const data = await f.arrayBuffer();
       let found; try { found = await findBeat(data.slice(0)); } catch { throw new Error("That file couldn't be read as music. Try an MP3 or WAV."); }
       // Begin exactly on a beat, so the first cut and the song line up.
-      const beat = 60 / found.bpm, from = found.phase + Math.max(0, Math.ceil((Number(start.value) - found.phase) / beat - 0.01)) * beat;
+      const beat = 60 / found.bpm, from = cuts.length ? cuts[0][0] : found.phase + Math.max(0, Math.ceil((Number(start.value) - found.phase) / beat - 0.01)) * beat;
       if (from > found.length - 2) throw new Error("The song is over before that point. Start it earlier.");
       const key = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join(""), size = 3 * 1024 * 1024, pieces = Math.ceil(data.byteLength / size);
       for (let n = 0; n < pieces; n++) {
@@ -121,13 +134,15 @@ export function musicBox({ h, api, toast, job, working, refresh, save }) {
         const r = await fetch(`/api/jobs/${job.id}/music/${key}/${n}`, { method: "PUT", body: data.slice(n * size, (n + 1) * size) });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "The upload was interrupted. Please try again.");
       }
-      await api("POST", `jobs/${job.id}/music/${key}`, { name: f.name, pieces, start: from, beat: found.bpm });
+      await api("POST", `jobs/${job.id}/music/${key}`, { name: f.name, pieces, start: from, cuts, lead: lead.checked, beat: found.bpm });
       toast(`Music added at ${found.bpm} beats a minute.`); await refresh();
     } catch (e) { said.textContent = ""; toast(e.message); } finally { file.value = ""; }
   } });
   return h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, "Music"),
-    job.music ? h("div", { class: "row" }, h("p", {}, `${job.music.name}, from ${job.music.start.toFixed(1)} seconds in`),
+    job.music ? h("div", { class: "row" }, h("p", {}, `${job.music.name}, from ${job.music.start.toFixed(1)} seconds in${job.music.cuts?.length > 1 ? `, ${job.music.cuts.length} parts joined` : ""}`),
       !working && h("button", { type: "button", class: "plain danger", onclick: async () => { try { await save(); await api("DELETE", `jobs/${job.id}/music`); await refresh(); } catch (e) { toast(e.message); } } }, "Remove"))
       : [h("p", { class: "soft" }, "It plays through the whole video, dips under voices, and sets the beat for the cuts. Only add music you're allowed to use in this video."),
-        h("div", { class: "cols shot" }, h("div", {}, h("label", { htmlFor: "mstart" }, "Start the song at (seconds)"), start), h("div", {}, h("label", { htmlFor: "mfile" }, "Audio file"), file)), said]));
+        h("div", { class: "cols shot" }, h("div", {}, h("label", { htmlFor: "mstart" }, "Start the song at (seconds)"), start), h("div", {}, h("label", { htmlFor: "mfile" }, "Audio file"), file)),
+        h("div", { class: "shot" }, h("label", { htmlFor: "mparts" }, "Or only these parts, joined together"), parts),
+        h("label", { class: "check shot" }, lead, "Let the song lead: full volume, with clip sounds low"), said]));
 }

@@ -67,6 +67,7 @@ export function cleanShot(s, links) {
     pace: kind === "film" && s?.pace === "rapid" ? "rapid" : "normal",
     show: cut(s?.show, 3000), text: cut(s?.text, 90) || (kind === "headlines" ? cut(s?.title, 40) || "Breaking" : kind === "code" ? "Run tests & attack" : ""), sub: cut(s?.sub, 90), look: LOOKS.includes(s?.look) ? s.look : "caption",
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
+    mute: s?.mute === true, // the clip's own sound is left out
     take: Math.max(0, Math.min(99, Math.trunc(Number(s?.take)) || 0)), // raised to film the same words again
   };
 }

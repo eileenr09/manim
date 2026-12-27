@@ -47,6 +47,13 @@ function checkBoard(b) {
   };
 }
 
+// Parts of a song to play one after another, as [from, to] in seconds.
+function songParts(cuts) {
+  const good = (Array.isArray(cuts) ? cuts : []).slice(0, 8).map((c) => [Number(c?.[0]), Number(c?.[1])]);
+  if (good.some(([a, b]) => !(a >= 0 && b <= 3600 && b - a >= 0.5))) throw new HttpError(400, "Each part of the song needs a start and a later end, such as 0:54-1:07.");
+  return good;
+}
+
 export default async (req) => {
   try { return await route(req); } catch (e) {
     if (!(e instanceof HttpError)) console.error(e);
@@ -183,7 +190,7 @@ async function route(req) {
     if (req.method === "POST") {
       const b = await req.json(), pieces = Number(b.pieces);
       if (!Number.isInteger(pieces) || pieces < 1 || pieces > 12) throw new HttpError(400, "That music file didn't arrive in full.");
-      Object.assign(job, { music: { key, pieces, name: text(b.name ?? "", 200, "Name"), start: Math.max(0, Math.min(3600, Number(b.start) || 0)) }, beat: beatOf(b.beat), drums: false });
+      Object.assign(job, { music: { key, pieces, name: text(b.name ?? "", 200, "Name"), start: Math.max(0, Math.min(3600, Number(b.start) || 0)), cuts: songParts(b.cuts), lead: b.lead === true }, beat: beatOf(b.beat), drums: false });
     } else if (req.method === "DELETE") job.music = null;
     else throw new HttpError(404, "Not found");
     await db.saveJob(job);

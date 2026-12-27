@@ -261,15 +261,29 @@ def score(render, final, chapters, work):
     with song.open("wb") as f:
         for n in range(m["pieces"]):
             f.write(render.studio.call("GET", f"music/{n}"))
-    t = seconds(final)
+    t, cuts, lead = seconds(final), m.get("cuts") or [], m.get("lead")
     level = "1"
     for c, s in zip(chapters, render.steps, strict=True):
-        loud = 0.4 if s["say"] else 0.5 if s["kind"] == "film" and s.get("pace") != "rapid" else 0.75 if s["kind"] in ("film", "code") else 1
+        loud = 0.4 if s["say"] else 1 if lead else 0.5 if s["kind"] == "film" and s.get("pace") != "rapid" else 0.75 if s["kind"] in ("film", "code") else 1
         level = f"if(gte(t,{c['at']}),{loud},{level})"
-    out = work / "scored.mp4"
-    run(["ffmpeg", "-v", "error", "-y", "-i", final, "-ss", m["start"], "-i", song, "-filter_complex",
-         f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000,asetnsamples=1024,volume='{level}':eval=frame,apad,atrim=duration={t:.3f},afade=out:st={max(0, t - 0.8):.2f}:d=0.8[s];"
-         "[0:a][s]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9[a]",
+    out, graph = work / "scored.mp4", []
+    if cuts:
+        # Parts of the song, joined so the beat never breaks. Singers start a word just
+        # before the bar, so each part comes in a moment early over the end of the last.
+        early, at = 0.22, 0.0
+        for k, (a, b) in enumerate(cuts):
+            pre, last = (min(early, a) if k else 0), k == len(cuts) - 1
+            end = a + max(b - a, t - at) if last else b + 0.35
+            graph.append(f"[1:a]atrim={a - pre:.4f}:{end:.4f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=0.02"
+                         + ("" if last else f",afade=t=out:st={b - a + pre:.4f}:d=0.35") + f",adelay={round((at - pre) * 48000)}S:all=1[c{k}]")
+            at += b - a
+        graph.append("".join(f"[c{k}]" for k in range(len(cuts))) + f"amix=inputs={len(cuts)}:normalize=0:duration=longest[song]")
+    else:
+        graph.append(f"[1:a]atrim=start={m['start']},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[song]")
+    even = "volume=0.6" if lead else "loudnorm=I=-15:TP=-1.5:LRA=11"  # a song that leads keeps its own ups and downs
+    graph.append(f"[song]{even},aresample=48000,asetnsamples=1024,volume='{level}':eval=frame,apad,atrim=duration={t:.3f},afade=out:st={max(0, t - 0.8):.2f}:d=0.8[s]")
+    graph.append(f"[0:a]volume={0.25 if lead else 1}[v];[v][s]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9[a]")
+    run(["ffmpeg", "-v", "error", "-y", "-i", final, "-i", song, "-filter_complex", ";".join(graph),
          "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
     out.replace(final)
 
@@ -474,7 +488,7 @@ def shot(render, i, d):
 
     # Sound: the clip's own, turned down while the narrator speaks.
     tidy = "aresample=48000,aformat=channel_layouts=stereo"
-    if sound is not None:
+    if sound is not None and not s.get("mute"):
         graph.append(f"[{sound}:a]{tidy},apad,atrim=duration={t},afade=in:d=0.05,afade=out:st={t - 0.15:.2f}:d=0.15,volume={0.28 if spoken else 0.9}[a0]")
     else:
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={t}[a0]")

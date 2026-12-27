@@ -140,7 +140,7 @@ export async function reworkFilm(job, instruction) {
   const had = new Map(film.steps.map((s) => [s.title.toLowerCase(), s])), used = new Set();
   for (const s of next.steps) {
     const old = had.get(s.title.toLowerCase());
-    if (old?.kind === "film" && s.kind === "film" && !used.has(old)) { used.add(old); Object.assign(s, { show: old.show, take: old.take, engine: old.engine ?? "same" }); }
+    if (old?.kind === "film" && s.kind === "film" && !used.has(old)) { used.add(old); Object.assign(s, { show: old.show, take: old.take, engine: old.engine ?? "same", mute: old.mute === true }); }
   }
   // `footage of "Title"` means: carry on with that shot's clip.
   const now = new Map(next.steps.map((s) => [s.title.toLowerCase(), s]));
