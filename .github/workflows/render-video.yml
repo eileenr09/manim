@@ -8,6 +8,7 @@ on:
       job_id: { required: true, type: string, description: Set by the website }
       render_id: { required: true, type: string, description: Set by the website }
       studio_url: { required: true, type: string, description: Address of your Netlify site }
+      kind: { required: false, type: string, default: lesson, description: lesson or film }
 
 permissions:
   contents: read
@@ -36,7 +37,16 @@ jobs:
 
       - uses: astral-sh/setup-uv@v7
 
+      # Films are put together with FFmpeg and Chrome, so they skip Manim and LaTeX.
+      - name: Install FFmpeg and fonts
+        if: inputs.kind == 'film'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update -qq
+          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends ffmpeg fonts-inter fonts-dejavu fonts-noto-cjk fonts-noto-color-emoji
+          sudo mkdir -p /opt/studio/voice && sudo chown -R "$USER" /opt/studio
+
       - name: Install LaTeX, FFmpeg and graphics libraries
+        if: inputs.kind != 'film'
         run: |
           sudo apt-get -o Acquire::Retries=5 update -qq
           sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends \
@@ -45,6 +55,7 @@ jobs:
           sudo mkdir -p /opt/studio/voice && sudo chown -R "$USER" /opt/studio
 
       - name: Install this fork's Manim
+        if: inputs.kind != 'film'
         run: uv sync --frozen --no-dev --no-editable --python /usr/bin/python3.12
 
       - name: Install the built-in voice

@@ -1,0 +1,21 @@
+// The film models, and what one clip costs. Used by the website and the server,
+// so the price shown is the price that is checked before anything is bought.
+// Prices are fal.ai's list prices in dollars, checked in December 2026.
+export const ENGINES = {
+  wan: { name: "Wan 2.2: cheapest draft, no sound", lengths: [5], clip: 0.025, sound: false },
+  ltx: { name: "LTX-2.5 Fast: good quality, with sound", lengths: [6, 8, 10], second: { 720: 0.09, 1080: 0.13 }, sound: true },
+  pro: { name: "LTX-2.5 Pro: best quality, with sound", lengths: [6, 8, 10], second: { 720: 0.12, 1080: 0.17 }, sound: true },
+};
+const words = (s) => String(s ?? "").split(/\s+/).filter(Boolean).length;
+// A shot lasts as long as planned, or longer when its narration needs it.
+export const shotSeconds = (shot) => Math.max(Number(shot.seconds) || 4, shot.say ? words(shot.say) / 2.5 + 0.5 : 0);
+export const clipSeconds = (engine, shot) => {
+  const { lengths } = ENGINES[engine];
+  return lengths.find((n) => n >= shotSeconds(shot)) ?? lengths.at(-1);
+};
+export const clipPrice = (engine, resolution, shot) => {
+  if (shot.kind !== "film") return 0;
+  const e = ENGINES[engine];
+  return e.clip ?? e.second[resolution === "1080" ? 1080 : 720] * clipSeconds(engine, shot);
+};
+export const filmPrice = (engine, resolution, shots) => shots.reduce((n, s) => n + clipPrice(engine, resolution, s), 0);

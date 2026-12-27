@@ -1,4 +1,5 @@
 import { openBook } from "/book.js";
+import { engineSelect, filmForm, filmVoices, lengthOf, priceLine, shotFields, sizeSelect } from "/film.js";
 
 const main = document.getElementById("main"), toastBox = document.getElementById("toast");
 function h(tag, props = {}, ...kids) {
@@ -28,7 +29,7 @@ const busyButton = (label, fn, cls = "") => h("button", { type: "button", class:
   try { await fn(); } catch (err) { toast(err.message); } finally { b.disabled = false; }
 } }, label);
 const clock = (t) => { const s = Math.round(t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-const spoken = (step) => step.beats.reduce((n, b) => n + b.say.split(/\s+/).filter(Boolean).length, 0) / 170 * 60 + step.beats.length * 0.35;
+const spoken = (step) => !step.beats ? lengthOf([step]) : step.beats.reduce((n, b) => n + b.say.split(/\s+/).filter(Boolean).length, 0) / 170 * 60 + step.beats.length * 0.35;
 
 let leave = () => {}; // stops whatever the last page was doing
 function show(...kids) { main.replaceChildren(...kids); }
@@ -45,7 +46,7 @@ function numberLine(steps, { size, mark = () => "", onpick, label }) {
 function signIn() {
   leave(); leave = () => {};
   const pw = h("input", { type: "password", id: "pw", autocomplete: "current-password", required: true });
-  show(h("h1", {}, "Turn a chapter into a narrated, animated lesson"),
+  show(h("h1", {}, "Turn an idea into a finished video"),
     h("form", { class: "field", style: "max-width:380px", onsubmit: async (e) => {
       e.preventDefault();
       try { await api("POST", "login", { password: pw.value }); route(); } catch (err) { toast(err.message); }
@@ -55,8 +56,8 @@ function signIn() {
 
 async function home() {
   const jobs = await api("GET", "jobs");
-  if (!jobs.length) return show(h("h1", {}, "Turn a chapter into a narrated, animated lesson"),
-    h("p", { class: "lede" }, "Choose a textbook and a chapter, say what you want taught, then shape the script step by step before it becomes a video."),
+  if (!jobs.length) return show(h("h1", {}, "Turn an idea into a finished video"),
+    h("p", { class: "lede" }, "Describe an ad or a story and add your links, or choose a textbook chapter to teach. You shape the plan before it becomes a video."),
     h("p", { class: "field" }, h("a", { class: "button", href: "#/new" }, "Make your first video")));
   show(h("div", { class: "row" }, h("h1", { style: "flex:1" }, "Your videos"), h("a", { class: "button", href: "#/new" }, "New video")),
     h("ul", { class: "list" }, jobs.map((j) => h("li", {}, h("a", { href: `#/video/${j.id}` }, j.title),
@@ -69,8 +70,11 @@ async function remove(id) {
   await api("DELETE", `jobs/${id}`); toast("Video deleted."); location.hash = "#/"; await home();
 }
 
-async function create() {
-  const { voices } = await api("GET", "connections");
+async function create(kind) {
+  const { voices, film } = await api("GET", "connections");
+  const tabs = h("div", { class: "tabs" }, [["new", "Film or ad", "From a prompt and links"], ["lesson", "Lesson", "From a textbook chapter"]].map(([to, name, what]) =>
+    h("a", { href: `#/${to}`, "aria-current": kind === to ? "page" : null }, h("strong", {}, name), h("span", {}, what))));
+  if (kind === "new") return show(h("h1", {}, "New video"), tabs, filmForm({ h, api, busyButton, voices, film }));
   let book, title = "";
   const status = h("p", { class: "soft", role: "status", style: "margin-top:12px" });
   const pick = h("div");
@@ -122,7 +126,7 @@ async function create() {
     const { id } = await api("POST", "jobs", { book: book.name, section: title || `${book.unit}s ${a} to ${b}`, source, prompt: prompt.value, minutes: Number(minutes.value), audience: audience.value, quality: quality.value, voice: voice.value, resolution: res.value, auto: !review.checked });
     location.hash = `#/video/${id}`;
   }
-  show(h("h1", {}, "New video"), drop, status, pick,
+  show(h("h1", {}, "New video"), tabs, drop, status, pick,
     h("div", { class: "field" }, h("label", { htmlFor: "prompt" }, "What should the video teach, and how?"), prompt),
     h("div", { class: "cols" }, h("div", {}, h("label", { htmlFor: "min" }, "Length in minutes"), minutes), h("div", {}, h("label", { htmlFor: "aud" }, "Made for"), audience), h("div", {}, h("label", { htmlFor: "qual" }, "Quality"), quality), h("div", {}, h("label", { htmlFor: "nvoice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "nres" }, "Picture"), res)),
     h("label", { class: "check field" }, review, "Let me review the script before the video is made"),
@@ -156,22 +160,22 @@ async function video(id) {
   const refresh = () => { clearTimeout(timer); last = ""; return tick(); };
 
   function draw({ status, video: film, cost }) {
-    const board = job.storyboard, working = busy.includes(status.phase), body = [];
-    body.push(h("h1", {}, board?.title ?? job.section), h("p", { class: "lede" }, board?.summary ?? `From ${job.book}`));
+    const board = job.storyboard, working = busy.includes(status.phase), body = [], isFilm = job.kind === "film";
+    body.push(h("h1", {}, board?.title ?? job.section), h("p", { class: "lede" }, board?.summary ?? (isFilm ? job.prompt.slice(0, 200) : `From ${job.book}`)));
     if (cost >= 0.005) body.push(h("p", { class: "soft small", style: "margin-top:8px" }, `AI cost so far: ${cost < 1 ? `${Math.round(cost * 100)}\u00a2` : `$${cost.toFixed(2)}`}`));
     if (status.phase === "failed") body.push(h("div", { class: "note bad", role: "alert" }, h("p", {}, status.error),
       !board && busyButton("Try again", async () => { await api("POST", `jobs/${id}/plan`); await refresh(); }, "plain")));
-    if (status.phase === "planning") body.push(h("div", { class: "stage" }, h("h2", {}, "Reading the chapter and writing the script"), h("p", { class: "soft", style: "margin-top:8px" }, status.slow ? "Your Groq plan allows a little at a time, so this takes a while. You can leave this page and come back." : job.auto ? "Next come the drawings, the voice and the finished video. You can leave this page and come back." : "You can leave this page and come back.")));
+    if (status.phase === "planning") body.push(h("div", { class: "stage" }, h("h2", {}, isFilm ? "Reading your links and planning the shots" : "Reading the chapter and writing the script"), h("p", { class: "soft", style: "margin-top:8px" }, status.slow ? "Your Groq plan allows a little at a time, so this takes a while. You can leave this page and come back." : job.auto ? "Next come the drawings, the voice and the finished video. You can leave this page and come back." : "You can leave this page and come back.")));
     if (["writing", "queued", "rendering"].includes(status.phase)) body.push(progress(status, board));
     else if (film) body.push(player(film));
     // While the video is being made there is nothing to do; afterwards, editing is optional.
     const making = ["writing", "queued", "rendering"].includes(status.phase);
-    if (board && !making) body.push(film ? h("details", { class: "edit", open: status.phase === "revising" || opened, ontoggle: (e) => { opened = e.target.open; } }, h("summary", {}, "Change something and make it again"), editor(board, working, status)) : editor(board, working, status));
+    if (board && !making) body.push(film ? h("details", { class: "edit", open: status.phase === "revising" || opened, ontoggle: (e) => { opened = e.target.open; } }, h("summary", {}, "Change something and make it again"), editor(board, working, status, film)) : editor(board, working, status, film));
     show(...body);
   }
 
   function progress(s, board) {
-    const words = { writing: ["Writing the animations", `${s.done} of ${s.total} steps written.`], queued: ["Starting the renderer", "GitHub is setting up Manim. This takes a few minutes."] }[s.phase]
+    const words = (job.kind === "film" ? { writing: ["Filming the shots", s.total ? `${s.done} of ${s.total} film shots are back. Each one takes a minute or more.` : "Getting ready."], queued: ["Starting the edit", "GitHub is setting up. This takes a minute or two."], rendering: s.stage === "animation" ? ["Adding the words, pages and cards", `${s.done} of ${s.total} shots finished.`] : null }[s.phase] : null) ?? { writing: ["Writing the animations", `${s.done} of ${s.total} steps written.`], queued: ["Starting the renderer", "GitHub is setting up Manim. This takes a few minutes."] }[s.phase]
       ?? { voice: ["Recording the narration", "The voice sets the pace of every animation."], animation: ["Drawing the animations", `${s.done} of ${s.total} steps drawn.`], joining: ["Joining the steps together", "Nearly there."], uploading: ["Saving the video", "Nearly there."] }[s.stage] ?? ["Rendering", ""];
     const st = (i) => s.steps?.[i];
     return h("div", { class: "stage" }, h("h2", {}, words[0]), h("p", { class: "soft", style: "margin-top:8px" }, words[1]),
@@ -181,7 +185,7 @@ async function video(id) {
 
   function player(film) {
     const src = `/api/jobs/${id}/video.mp4?v=${film.renderId}`;
-    const v = h("video", { controls: true, preload: "metadata", src, playsInline: true }, h("track", { kind: "captions", srclang: "en", label: "English", src: `/api/jobs/${id}/captions.vtt?v=${film.renderId}` }));
+    const v = h("video", { class: job.shape === "9:16" ? "tall" : "", controls: true, preload: "metadata", src, playsInline: true }, h("track", { kind: "captions", srclang: "en", label: "English", src: `/api/jobs/${id}/captions.vtt?v=${film.renderId}` }));
     const ends = film.chapters.map((c, i) => film.chapters[i + 1]?.at ?? film.seconds);
     const line = numberLine(film.chapters, { size: (i) => ends[i] - film.chapters[i].at, label: (i) => clock(film.chapters[i].at), onpick: (i) => { v.currentTime = film.chapters[i].at + 0.05; v.play(); } });
     v.addEventListener("timeupdate", () => [...line.children].forEach((t, i) => t.classList.toggle("on", v.currentTime >= film.chapters[i].at && v.currentTime < ends[i])));
@@ -195,13 +199,15 @@ async function video(id) {
       const url = URL.createObjectURL(new Blob(parts, { type: "video/mp4" }));
       h("a", { href: url, download: `${(job.storyboard?.title ?? "video").replace(/[^\p{L}\p{N} _-]/gu, "")}.mp4` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }), film.simplified > 0 && h("p", { class: "soft small" }, `${film.simplified} ${film.simplified === 1 ? "step" : "steps"} couldn't be animated and shows its key lines instead. Change that step below and render again.`)));
+    }), film.simplified > 0 && h("p", { class: "soft small" }, `${film.simplified} ${film.simplified === 1 ? "step" : "steps"} couldn't be ${job.kind === "film" ? "filmed, so it shows a card" : "animated and shows its key lines"} instead. Change that step below and make it again.`)));
   }
 
-  function editor(board, working, status) {
+  function editor(board, working, status, film) {
+    const isFilm = job.kind === "film", noun = isFilm ? "shot" : "step";
     const total = () => clock(board.steps.reduce((n, s) => n + spoken(s), 0));
     const length = h("span", {}, total());
-    const changed = () => { length.textContent = total(); edited(); };
+    const cost = h("p", { class: "soft small", role: "status", style: "flex-basis:100%" });
+    const changed = () => { length.textContent = total(); reprice(); edited(); };
     const restructure = async () => { dirty = true; await save(); await refresh(); };
     const ask = (label, placeholder, index, insert) => {
       const box = h("input", { type: "text", maxLength: 2000, placeholder, "aria-label": placeholder });
@@ -212,26 +218,31 @@ async function video(id) {
     };
     const steps = board.steps.map((s, i) => h("section", { class: "step", id: `step-${i}` }, h("div", { class: "n" }, i + 1), h("div", {},
       h("input", { class: "title", value: s.title, maxLength: 200, disabled: working, "aria-label": `Title of step ${i + 1}`, oninput: (e) => { s.title = e.target.value; changed(); } }),
-      h("p", { class: "soft" }, s.concept),
-      h("div", { class: "heads" }, h("span", {}, "The voice says"), h("span", {}, "The animation shows")),
-      s.beats.map((b, j) => h("div", { class: "beat" },
+      isFilm && shotFields({ h, shot: s, i, job, working, changed, redraw: restructure }),
+      isFilm && film && !working && s.kind === "film" && h("label", { class: "check shot" }, h("input", { type: "checkbox", onchange: (e) => { s.take = (s.take || 0) + (e.target.checked ? 1 : -1); changed(); } }), "Film this shot again, for a different take"),
+      !isFilm && h("p", { class: "soft" }, s.concept),
+      !isFilm && h("div", { class: "heads" }, h("span", {}, "The voice says"), h("span", {}, "The animation shows")),
+      !isFilm && s.beats.map((b, j) => h("div", { class: "beat" },
         h("textarea", { value: b.say, maxLength: 1500, disabled: working, "aria-label": `Step ${i + 1}, narration ${j + 1}`, oninput: (e) => { b.say = e.target.value; if (b.say.trim()) changed(); } }),
         h("textarea", { class: "show", value: b.show, maxLength: 1500, disabled: working, "aria-label": `Step ${i + 1}, picture ${j + 1}`, oninput: (e) => { b.show = e.target.value; changed(); } }))),
-      status.phase === "revising" && !status.insert && status.index === i ? h("p", { class: "note", role: "status" }, "Rewriting this step.")
-        : !working && [ask("Rewrite step", "Say how to change this step", i, false),
+      status.phase === "revising" && !status.insert && status.index === i ? h("p", { class: "note", role: "status" }, `Rewriting this ${noun}.`)
+        : !working && [ask(`Rewrite ${noun}`, `Say how to change this ${noun}`, i, false),
           h("div", { class: "row" },
             i > 0 && busyButton("Move up", async () => { board.steps.splice(i - 1, 0, board.steps.splice(i, 1)[0]); await restructure(); }, "plain"),
             i < board.steps.length - 1 && busyButton("Move down", async () => { board.steps.splice(i + 1, 0, board.steps.splice(i, 1)[0]); await restructure(); }, "plain"),
-            board.steps.length > 1 && busyButton("Remove step", async () => { board.steps.splice(i, 1); await restructure(); }, "plain danger"))])));
-    const voice = h("select", { id: "voice" }, voices.map((v) => h("option", { value: v.id, selected: v.id === job.voice }, v.name)));
-    const res = h("select", { id: "res" }, h("option", { value: "1080" }, "Full HD (1080p)"), h("option", { value: "720", selected: job.resolution === "720" }, "Quick draft (720p)"));
-    return h("div", { class: "field" }, h("h2", {}, "Storyboard, about ", length), h("p", { class: "soft" }, "Edit anything here before you make the video. Changes save as you type."),
+            board.steps.length > 1 && busyButton(`Remove ${noun}`, async () => { board.steps.splice(i, 1); await restructure(); }, "plain danger"))])));
+    const engine = isFilm && engineSelect(h, "eng", job.engine);
+    const voice = isFilm ? filmVoices(h, "voice", voices, job.voice) : h("select", { id: "voice" }, voices.map((v) => h("option", { value: v.id, selected: v.id === job.voice }, v.name)));
+    const res = isFilm ? sizeSelect(h, "res", job.resolution) : h("select", { id: "res" }, h("option", { value: "1080" }, "Full HD (1080p)"), h("option", { value: "720", selected: job.resolution === "720" }, "Quick draft (720p)"));
+    const reprice = () => { if (isFilm) cost.textContent = priceLine(engine.value, res.value, board.steps); };
+    if (isFilm) { engine.addEventListener("input", reprice); res.addEventListener("input", reprice); reprice(); }
+    return h("div", { class: "field" }, h("h2", {}, isFilm ? "Shot list, about " : "Storyboard, about ", length), h("p", { class: "soft" }, "Edit anything here before you make the video. Changes save as you type."),
       !["writing", "queued", "rendering"].includes(status.phase) && numberLine(board.steps, { size: (i) => spoken(board.steps[i]), onpick: (i) => document.getElementById(`step-${i}`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) }),
       steps,
-      status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, "Writing a new step.")
-        : !working && h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, "Add a step at the end"), ask("Add step", "What should the new step teach?", board.steps.length, true))),
-      !working && h("div", { class: "bar" }, h("div", {}, h("label", { htmlFor: "voice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "res" }, "Picture"), res),
-        busyButton("Make the video", async () => { await save(); await api("POST", `jobs/${id}/render`, { voice: voice.value, resolution: res.value }); scrollTo(0, 0); await refresh(); })));
+      status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, `Writing a new ${noun}.`)
+        : !working && h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, `Add a ${noun} at the end`), ask(`Add ${noun}`, isFilm ? "What should the new shot show?" : "What should the new step teach?", board.steps.length, true))),
+      !working && h("div", { class: "bar" }, isFilm && h("div", {}, h("label", { htmlFor: "eng" }, "Film model"), engine), h("div", {}, h("label", { htmlFor: "voice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "res" }, "Picture"), res),
+        busyButton("Make the video", async () => { await save(); await api("POST", `jobs/${id}/render`, { voice: voice.value, resolution: res.value, ...(isFilm && { engine: engine.value }) }); scrollTo(0, 0); await refresh(); }), isFilm && cost));
   }
   await tick();
 }
@@ -241,17 +252,18 @@ async function connections() {
   const row = (name, s, extra) => h("div", {}, h("dt", {}, name), h("dd", {}, h("strong", { class: s.ok ? "" : "bad" }, s.ok ? "Connected. " : "Not connected. "), s.detail, extra && h("p", { class: "soft small" }, extra)));
   show(h("h1", {}, "Connections"), h("p", { class: "lede" }, "Keys live in Netlify under Project configuration, Environment variables. After you change one, redeploy the site."),
     h("dl", {}, row("Writer", c.writer, "Writes the script and the animations. Uses CLAUDE_API_KEY, or GROQ_API_KEY if there is no Claude key. Netlify credits aren't used for this."),
-      row("Renderer", c.render, "Runs Manim in your GitHub fork. Needs GITHUB_REPO and RENDER_GITHUB_TOKEN."),
+      row("Film", c.film, "Makes the footage for films and ads. Uses FAL_KEY, and is billed by fal for each clip."),
+      row("Renderer", c.render, "Runs Manim and the film edit in your GitHub fork. Needs GITHUB_REPO and RENDER_GITHUB_TOKEN."),
       row("Voices", { ok: true, detail: `${c.voices.length} to choose from.` }, "Four are built in and free. Add OPENAI_VOICE_KEY or ELEVENLABS_API_KEY for more.")));
 }
 
 async function route() {
   leave(); leave = () => {};
   const [, page, id] = location.hash.split("/");
-  document.querySelectorAll("nav a").forEach((a) => a.toggleAttribute("aria-current", a.hash === (page ? `#/${page}` : "#/")));
+  document.querySelectorAll("nav a").forEach((a) => a.toggleAttribute("aria-current", a.hash === (page === "lesson" ? "#/new" : page ? `#/${page}` : "#/")));
   show(h("p", { class: "soft", role: "status" }, "Loading"));
   try {
-    if (page === "new") { await api("GET", "jobs"); await create(); }
+    if (page === "new" || page === "lesson") { await api("GET", "jobs"); await create(page); }
     else if (page === "video") await video(id);
     else if (page === "connections") await connections();
     else await home();

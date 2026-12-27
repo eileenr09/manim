@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { askGroq, isSmall, spent } from "./groq.mjs";
 import { GUIDE, PLAN, sceneFrom } from "./pictures.mjs";
+import { FILM, FILM_DIRECTOR, SHOT, cleanFilm, cleanShot, pagesText } from "./film.mjs";
 
 // Your own Claude key comes first, then Groq. CLAUDE_API_KEY has its own name so
 // that it can't be mixed up with the key Netlify's AI Gateway adds by itself.
@@ -115,6 +116,25 @@ async function inPieces(job, source, notebook) {
     user: `<source>\n${all.slice(0, 8000)}\n</source>\n\nThe video is "${plan.title}". Its steps:\n${outline}\n\nWrite step ${i + 1} only, in about ${Math.round((job.minutes * 170) / plan.steps.length)} spoken words.`,
   })));
   return { ...plan, steps };
+}
+
+// Film-style videos: the plan comes from the prompt and the pages behind the links.
+export async function writeFilm(job, pages) {
+  const small = await smallPlan();
+  const film = cleanFilm(await ask({
+    best: true, maxTokens: small ? 3500 : 12000, schema: FILM, system: FILM_DIRECTOR,
+    user: `${pagesText(pages, small ? 4000 : 40000)}\n\n<request>\n${job.prompt}\n</request>\n\nPlan a video of ${job.seconds} seconds in total, ${job.shape === "16:9" ? "widescreen (16:9)" : "vertical (9:16)"}, in ${Math.max(2, Math.round(job.seconds / 5))} to ${Math.max(3, Math.round(job.seconds / 3.5))} shots. ${job.voice === "none" ? 'There is no narrator: leave every "say" empty.' : "A narrator speaks over it."} ${job.links.length ? `The links are: ${job.links.join(" ")}` : 'There are no links, so no "site" shots.'}`,
+  }), job.links);
+  if (!film.steps.length) throw new Error("No shots came back. Please try again.");
+  return { ...film, logo: pages.find((p) => p.logo)?.logo ?? null };
+}
+export async function reviseShot(job, index, instruction, insert) {
+  const film = job.storyboard;
+  const task = insert ? `Write one new shot that goes ${index === 0 ? "at the very start" : `right after shot ${index}`}.` : `Rewrite shot ${index + 1}. Keep whatever the request doesn't mention.`;
+  return cleanShot(await ask({
+    best: true, maxTokens: 3000, schema: SHOT, system: FILM_DIRECTOR,
+    user: `The video is for this request:\n${job.prompt.slice(0, 3000)}\n\nIts shots now:\n${JSON.stringify(film.steps, null, 1)}\n\nLinks: ${job.links.join(" ") || "none"}\n\n${task}\n\n<request>\n${instruction}\n</request>\n\nReturn only that one shot.`,
+  }), job.links);
 }
 
 // The parts of the chapter that matter for one step, in their own order, so a

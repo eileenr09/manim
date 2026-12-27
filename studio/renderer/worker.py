@@ -20,6 +20,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import film
+
 HERE = Path(__file__).resolve().parent
 WORK = Path(os.environ.get("STUDIO_WORK", "/tmp/studio-work"))
 MANIM_PYTHON = os.environ.get("MANIM_PYTHON", sys.executable)
@@ -218,6 +220,8 @@ class Render:
         return None
 
     def scene(self, i):
+        if self.m.get("kind") == "film":
+            return film.shot(self, i, WORK / f"step{i}")
         code, best = self.steps[i]["code"], None
         self.progress("animation", i, "drawing")
         repairs = self.m.get("repairs", MAX_REPAIRS)

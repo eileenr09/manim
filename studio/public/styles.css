@@ -61,7 +61,15 @@ label { font-weight: 600; display: block; margin-bottom: 6px; }
 .stage button.plain:not(.tick) { background: none; color: #d5e0e4; }
 .stage :focus-visible { outline-color: var(--amber); }
 
+.stage video.tall { width: auto; max-width: 100%; height: min(76vh, 900px); aspect-ratio: 9/16; margin: 0 auto; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 0 28px; margin-top: 26px; border-bottom: 1px solid var(--rule); }
+.tabs a { color: var(--soft); text-decoration: none; padding: 10px 0 12px; border-bottom: 4px solid transparent; margin-bottom: -1px; }
+.tabs a strong { font: 600 1.35rem var(--book); display: block; } .tabs a span { font-size: .92rem; }
+.tabs a:hover { color: var(--ink); } .tabs a[aria-current] { color: var(--ink); border-color: var(--amber); }
+
 /* Storyboard */
+.shot { margin-top: 14px; } .shot label { font-size: .95rem; }
 .step { display: grid; grid-template-columns: 64px 1fr; padding: 30px 0 22px; border-top: 1px solid var(--rule); }
 .step > .n { font: 600 2.4rem/1 var(--book); }
 .step input.title { font: 600 1.45rem var(--book); border-color: transparent; background: none; padding: 2px 6px; margin-left: -7px; }

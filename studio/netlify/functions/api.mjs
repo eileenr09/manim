@@ -5,6 +5,8 @@ import { voices, validVoice } from "../../server/voice.mjs";
 import { provider, NO_AI } from "../../server/ai.mjs";
 import { groqModel, perMinute } from "../../server/groq.mjs";
 import { githubState } from "../../server/github.mjs";
+import { NO_FILM, cleanFilm, engineOk, filmLimit, hasFilm } from "../../server/film.mjs";
+import { cleanLink } from "../../server/links.mjs";
 
 export const config = { path: "/api/*", rateLimit: { windowSize: 60, windowLimit: 300, aggregateBy: ["ip", "domain"] } };
 export const siteUrl = (req) => (process.env.URL || new URL(req.url).origin).replace(/\/$/, "");
@@ -64,6 +66,7 @@ async function route(req) {
       writer: who === "groq" ? { ok: true, detail: `Groq, using ${groqModel()}`, perMinute: await perMinute().catch(() => 0) }
         : who ? { ok: true, detail: !process.env.CLAUDE_API_KEY && process.env.ANTHROPIC_BASE_URL ? "Claude, paid with Netlify credits" : "Claude, with your own Anthropic key" }
         : { ok: false, detail: NO_AI },
+      film: hasFilm() ? { ok: true, detail: `LTX-2.5 and Wan 2.2 through fal, up to $${filmLimit()} a video.` } : { ok: false, detail: NO_FILM },
       render, voices: voiceList,
       extraVoice: Boolean(process.env.OPENAI_VOICE_KEY || process.env.ELEVENLABS_API_KEY),
     });
@@ -76,6 +79,7 @@ async function route(req) {
   if (writes.includes(at) && !provider()) throw new HttpError(503, NO_AI);
   if (at === "POST jobs") {
     const b = await req.json();
+    if (b.kind === "film") return newFilm(req, b);
     const source = text(b.source, 400000, "The chosen chapter");
     if (source.length < 200) throw new HttpError(400, "There's too little text in that selection to teach from.");
     const job = {
@@ -111,7 +115,11 @@ async function route(req) {
   }
   if (at === "PUT jobs/:id/storyboard") {
     const job = await db.getJob(id); await idle(id);
-    job.storyboard = checkBoard(await req.json());
+    const board = await req.json();
+    if (job.kind === "film") {
+      if (!Array.isArray(board?.steps) || !board.steps.length || board.steps.length > 15) throw new HttpError(400, "A film needs 1 to 15 shots.");
+      job.storyboard = { ...cleanFilm(board, job.links), logo: job.storyboard?.logo ?? null };
+    } else job.storyboard = checkBoard(board);
     await db.saveJob(job);
     return json({ ok: true });
   }
@@ -127,7 +135,8 @@ async function route(req) {
     const instruction = text(b.instruction, 2000, "Your instruction");
     if (!instruction) throw new HttpError(400, "Say what this step should do.");
     if (!Number.isInteger(b.index) || b.index < 0 || b.index > (insert ? n : n - 1)) throw new HttpError(400, "No such step.");
-    if (insert && n >= 25) throw new HttpError(400, "A video can have up to 25 steps.");
+    const most = job.kind === "film" ? 15 : 25;
+    if (insert && n >= most) throw new HttpError(400, `A video can have up to ${most} steps.`);
     await db.setStatus(id, { phase: "revising", index: b.index, insert });
     await task(req, { kind: "revise", id, index: b.index, insert, instruction, url: siteUrl(req) });
     return json({ ok: true }, 202);
@@ -136,7 +145,13 @@ async function route(req) {
     const job = await db.getJob(id); await idle(id);
     if (!job.storyboard) throw new HttpError(400, "There's no storyboard yet.");
     const b = await req.json();
-    if (!validVoice(b.voice)) throw new HttpError(400, "Pick a voice.");
+    const isFilm = job.kind === "film";
+    if (!validVoice(b.voice) && !(isFilm && b.voice === "none")) throw new HttpError(400, "Pick a voice.");
+    if (isFilm && job.storyboard.steps.some((s) => s.kind === "film")) {
+      if (!hasFilm()) throw new HttpError(503, NO_FILM);
+      if (b.engine && !engineOk(b.engine)) throw new HttpError(400, "Pick a film model.");
+      job.engine = b.engine ?? job.engine;
+    }
     Object.assign(job, { voice: b.voice, resolution: b.resolution === "720" ? "720" : "1080", renderId: db.newId() });
     await db.saveJob(job);
     await db.setStatus(id, { phase: "writing", renderId: job.renderId, done: 0, total: job.storyboard.steps.length });
@@ -157,6 +172,23 @@ async function route(req) {
   }
   if (at === "GET jobs/:id/video.mp4") return video(req, id);
   throw new HttpError(404, "Not found");
+}
+
+async function newFilm(req, b) {
+  const prompt = text(b.prompt ?? "", 6000, "Prompt"), typed = Array.isArray(b.links) ? b.links.slice(0, 5).map((l) => text(l, 2000, "Link")).filter(Boolean) : [];
+  const links = [...new Set(typed.map((l) => { const c = cleanLink(l); if (!c) throw new HttpError(400, `\u201c${l.slice(0, 80)}\u201d isn't a public web address.`); return c; }))];
+  if (prompt.length < 10) throw new HttpError(400, "Say what the video should be about.");
+  const job = {
+    id: db.newId(), kind: "film", createdAt: Date.now(), book: "", section: "New film", prompt, links,
+    seconds: Math.max(6, Math.min(60, Number(b.seconds) || 15)), shape: b.shape === "16:9" ? "16:9" : "9:16",
+    engine: engineOk(b.engine) ? b.engine : "ltx", voice: validVoice(b.voice) ? b.voice : "none",
+    resolution: b.resolution === "1080" ? "1080" : "720", auto: false, storyboard: null, // films cost money, so the plan is always shown first
+  };
+  await db.saveJob(job);
+  await db.writeJson(`index/${job.id}`, { id: job.id, title: prompt.slice(0, 60), createdAt: job.createdAt });
+  await db.setStatus(job.id, { phase: "planning" });
+  await task(req, { kind: "plan", id: job.id, url: siteUrl(req) });
+  return json({ id: job.id }, 201);
 }
 
 // The MP4 is stored in pieces and served one piece per range request, which

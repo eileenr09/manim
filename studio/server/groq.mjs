@@ -13,7 +13,7 @@ export class Later extends Error {}
 const clock = new AsyncLocalStorage();
 export const withDeadline = (ms, fn, onSpend) => clock.run({ until: Date.now() + ms, onSpend }, fn);
 export const spent = async (dollars) => { if (dollars > 0) await clock.getStore()?.onSpend?.(dollars); };
-async function pause(ms) {
+export async function pause(ms) {
   if (Date.now() + ms > (clock.getStore()?.until ?? Infinity)) throw new Later();
   await sleep(ms);
 }

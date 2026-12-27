@@ -4,8 +4,11 @@ import { requireTask, signTask } from "../../server/auth.mjs";
 import * as db from "../../server/store.mjs";
 import * as ai from "../../server/ai.mjs";
 import { speak } from "../../server/voice.mjs";
-import { Later, withDeadline } from "../../server/groq.mjs";
+import { Later, pause, withDeadline } from "../../server/groq.mjs";
 import { startRender } from "../../server/github.mjs";
+import * as film from "../../server/film.mjs";
+import { readLinks } from "../../server/links.mjs";
+import { clipPrice } from "../../public/price.js";
 
 export const config = { path: "/internal/tasks", background: true };
 
@@ -37,11 +40,83 @@ async function pool(items, size, fn) {
   await Promise.all(Array.from({ length: size }, async () => { while (i < items.length) { const n = i++; await fn(items[n], n); } }));
 }
 
+// Buys the clips a film still needs. Every order is saved before waiting for it,
+// so a new run picks up where the last one stopped instead of paying again.
+const PIECE = 3 * 1024 * 1024;
+async function makeClips(t, job) {
+  const shots = job.storyboard.steps, clips = shots.map(() => null), waiting = [];
+  for (const [i, shot] of shots.entries()) {
+    if (shot.kind !== "film") continue;
+    const request = film.clipRequest(job, shot), key = film.clipKey(request, shot.take ?? 0), at = `jobs/${t.id}/clips/${key}`;
+    waiting.push({ i, request, key, at, price: clipPrice(job.engine, job.resolution, shot), done: await db.readJson(`${at}.ok`), ticket: await db.readJson(`${at}.order`) });
+  }
+  const buy = waiting.filter((w) => !w.done && !w.ticket), cost = buy.reduce((n, w) => n + w.price, 0);
+  if (buy.length && !film.hasFilm()) throw new Error(film.NO_FILM);
+  if (cost + await db.getCost(t.id) > film.filmLimit()) throw new Error(`This would take the video past your limit of $${film.filmLimit()}. Use fewer or shorter film shots, a cheaper film model, or raise FILM_LIMIT in Netlify.`);
+  for (const w of buy) {
+    if (!(await current(t))) return null;
+    if (w.ticket = await db.readJson(`${w.at}.order`)) continue; // the same shot twice in one film
+    for (let n = 0; ; n++) {
+      try { w.ticket = await film.submitClip(w.request); break; } catch (e) { if (!e.again || n >= 4) throw e; await pause(5000 * (n + 1)); }
+    }
+    await db.writeJson(`${w.at}.order`, w.ticket);
+    await db.addCost(t.id, w.price);
+  }
+  for (let round = 0; ; round++) {
+    for (const w of waiting) {
+      if (w.done ||= await db.readJson(`${w.at}.ok`)) continue;
+      const r = await film.checkClip(w.ticket);
+      if (!r) continue;
+      if (r.failed) { w.done = { failed: true }; await db.remove(`${w.at}.order`); continue; } // the next try orders it again
+      const data = await film.downloadClip(r.url), pieces = Math.ceil(data.length / PIECE);
+      for (let n = 0; n < pieces; n++) await db.writeBytes(`${w.at}/${n}`, data.subarray(n * PIECE, (n + 1) * PIECE));
+      await db.writeJson(`${w.at}.ok`, w.done = { pieces });
+    }
+    const done = waiting.filter((w) => w.done).length;
+    if (!(await current(t))) return null;
+    await db.setStatus(t.id, { phase: "writing", renderId: t.renderId, done, total: waiting.length });
+    if (done === waiting.length) break;
+    await pause(Number(process.env.FILM_POLL_MS) || 5000);
+  }
+  if (waiting.length && waiting.every((w) => w.done.failed)) throw new Error("The film model turned down every shot. Reword what the shots show, then try again.");
+  for (const w of waiting) clips[w.i] = w.done.failed ? null : { key: w.key, pieces: w.done.pieces };
+  return clips;
+}
+
+async function voiceOver(job, says) {
+  const audio = [];
+  if (!/^(openai|eleven):/.test(job.voice)) return audio; // built-in voices are made in the render job
+  for (const say of says) {
+    const a = db.sha(`${job.voice}|${say}`);
+    if (!(await db.readJson(`jobs/${job.id}/audio/${a}.ok`))) {
+      await db.writeBytes(`jobs/${job.id}/audio/${a}`, await speak(job.voice, say));
+      await db.writeJson(`jobs/${job.id}/audio/${a}.ok`, true);
+    }
+    audio.push(a);
+  }
+  return audio;
+}
+
+async function renderFilm(t, job) {
+  const { steps: shots, ...style } = job.storyboard, clips = await makeClips(t, job);
+  if (!clips) return;
+  const steps = [];
+  for (const [i, shot] of shots.entries()) {
+    const say = shot.say && job.voice !== "none" ? [shot.say] : [];
+    steps.push({ ...shot, say, audio: await voiceOver(job, say), clip: clips[i] });
+  }
+  if (!(await current(t))) return;
+  await db.writeJson(`jobs/${t.id}/manifest`, { kind: "film", renderId: t.renderId, voice: job.voice, resolution: job.resolution, shape: job.shape, links: job.links, ...style, steps });
+  await db.setStatus(t.id, { phase: "queued", renderId: t.renderId });
+  await startRender({ job_id: t.id, render_id: t.renderId, studio_url: t.url, kind: "film" });
+}
+
 const tasks = {
   async plan(t) {
     const { id, url } = t;
     const job = await db.getJob(id);
-    job.storyboard = await ai.writeStoryboard(job, await db.readText(`jobs/${id}/source`), async (name, make) => {
+    if (job.kind === "film") job.storyboard = await ai.writeFilm(job, await readLinks(job.links));
+    else job.storyboard = await ai.writeStoryboard(job, await db.readText(`jobs/${id}/source`), async (name, make) => {
       const key = `jobs/${id}/draft/${name}`, saved = await db.readJson(key);
       if (saved) return saved;
       const fresh = await make();
@@ -62,14 +137,16 @@ const tasks = {
   },
   async revise({ id, index, insert, instruction }) {
     const job = await db.getJob(id);
-    const step = await ai.reviseStep(job, await db.readText(`jobs/${id}/source`), index, instruction, insert);
-    if (!step.beats.length) throw new Error("That step came back empty. Please try again.");
+    const isFilm = job.kind === "film";
+    const step = isFilm ? await ai.reviseShot(job, index, instruction, insert) : await ai.reviseStep(job, await db.readText(`jobs/${id}/source`), index, instruction, insert);
+    if (!isFilm && !step.beats.length) throw new Error("That step came back empty. Please try again.");
     job.storyboard.steps.splice(index, insert ? 0 : 1, step);
     await db.saveJob(job);
     await db.setStatus(id, { phase: "ready" });
   },
   async render(t) {
     const job = await db.getJob(t.id), { steps } = job.storyboard;
+    if (job.kind === "film") return renderFilm(t, job);
     let done = 0;
     const manifest = new Array(steps.length), small = await ai.smallPlan();
     const keyOf = (step) => `jobs/${t.id}/scenes/${db.sha(JSON.stringify([step, job.quality]))}`;
@@ -89,15 +166,7 @@ const tasks = {
       const key = keyOf(step);
       let scene = await db.readJson(key);
       if (!scene) await db.writeJson(key, scene = { code: await ai.writeScene(job, step, i) });
-      const audio = [];
-      if (!job.voice.startsWith("builtin:")) for (const b of step.beats) {
-        const a = db.sha(`${job.voice}|${b.say}`);
-        if (!(await db.readJson(`jobs/${t.id}/audio/${a}.ok`))) {
-          await db.writeBytes(`jobs/${t.id}/audio/${a}`, await speak(job.voice, b.say));
-          await db.writeJson(`jobs/${t.id}/audio/${a}.ok`, true);
-        }
-        audio.push(a);
-      }
+      const audio = await voiceOver(job, step.beats.map((b) => b.say));
       manifest[i] = { key, title: step.title, say: step.beats.map((b) => b.say), audio };
       done++;
       if (await current(t)) await db.setStatus(t.id, { phase: "writing", renderId: t.renderId, done, total: steps.length });

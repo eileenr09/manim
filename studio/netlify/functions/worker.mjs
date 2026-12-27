@@ -10,10 +10,10 @@ const CHUNK = 3 * 1024 * 1024;
 export default async (req) => {
   try {
     await requireWorker(req, siteUrl(req));
-    const [, id, render, what, arg] = new URL(req.url).pathname.split("/").filter(Boolean);
+    const [, id, render, what, arg, piece] = new URL(req.url).pathname.split("/").filter(Boolean);
     const job = await db.getJob(id);
     if (!render || job.renderId !== render) throw new HttpError(409, "This render was replaced or cancelled.");
-    return await route(req, id, render, `${req.method} ${what}`, arg);
+    return await route(req, id, render, `${req.method} ${what}`, arg, piece);
   } catch (e) {
     if (!(e instanceof HttpError)) console.error(e);
     return Response.json({ error: e instanceof HttpError ? e.message : "Server error" }, { status: e.status ?? 500 });
@@ -25,10 +25,11 @@ const num = (v, max) => {
   return Number(v);
 };
 
-async function route(req, id, renderId, at, arg) {
+async function route(req, id, renderId, at, arg, piece) {
   const ok = () => Response.json({ ok: true });
   const manifest = await db.readJson(`jobs/${id}/manifest`);
   if (at === "GET manifest") {
+    if (manifest.kind === "film") return Response.json({ ...manifest, chunk: CHUNK });
     const steps = await Promise.all(manifest.steps.map(async ({ key, ...s }) => ({ ...s, code: (await db.readJson(key)).code })));
     return Response.json({ ...manifest, steps, chunk: CHUNK });
   }
@@ -37,6 +38,12 @@ async function route(req, id, renderId, at, arg) {
     const a = await db.readBytes(`jobs/${id}/audio/${arg}`);
     if (!a) throw new HttpError(404, "Not found");
     return new Response(a, { headers: { "content-type": "audio/mpeg" } });
+  }
+  if (at === "GET clip") {
+    if (!/^[0-9a-f]{24}$/.test(arg ?? "")) throw new HttpError(404, "Not found");
+    const c = await db.readBytes(`jobs/${id}/clips/${arg}/${num(piece, 700)}`);
+    if (!c) throw new HttpError(404, "Not found");
+    return new Response(c, { headers: { "content-type": "application/octet-stream" } });
   }
   if (at === "POST progress") {
     const b = await req.json();

@@ -21,5 +21,6 @@ export async function startRender(inputs) {
   const r = await api("/actions/workflows/render-video.yml/dispatches", {
     method: "POST", body: JSON.stringify({ ref: process.env.GITHUB_BRANCH || "main", inputs }),
   });
+  if (r.status === 422 && inputs.kind) throw new Error("The render job in your fork is older than this site. Merge the newest version into the main branch, then try again.");
   if (!r.ok) throw new Error(`GitHub refused to start the render (${r.status}). Check the token has Actions: read and write on your fork, and that Actions is enabled.`);
 }
