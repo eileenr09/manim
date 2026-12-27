@@ -39,6 +39,7 @@ export const CAST = {
   hero: { name: "The hero", voice: "Liam", how: "[quiet, intense, determined] " },
   rival: { name: "The rival, deep and cold", voice: "Adam", how: "[slow, low, menacing] " },
   narrator: { name: "Trailer narrator", voice: "Brian", how: "[deep movie trailer voice] " },
+  founder: { name: "The founder, a young woman", voice: "Jessica", how: "[warm, sincere, upbeat, talking fast] " },
   crew: { name: "Someone shouting", voice: "Callum", how: "[shouting angrily] " },
 };
 export const linesOf = (shots) => [...new Map(shots.filter((s) => s.line?.trim()).map((s) => { const who = CAST[s.who] ? s.who : "hero"; return [`${who}|${s.line.trim()}`, { who, text: s.line.trim() }]; })).values()];

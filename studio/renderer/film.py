@@ -367,6 +367,7 @@ def score(render, final, chapters, work):
 TONE = {  # how each part sounds: the rival is lowered and stands in a big room
     "rival": ("asetrate=48000*0.9,aresample=48000,atempo=1.06,equalizer=f=110:t=q:w=1:g=4", "aecho=0.9:0.75:90|210:0.3|0.18"),
     "narrator": ("equalizer=f=120:t=q:w=1:g=3", "aecho=0.9:0.6:110:0.18"),
+    "founder": ("highpass=f=85", "anull"),
     "crew": ("highpass=f=130", "aecho=0.9:0.6:70:0.2"),
     "hero": ("highpass=f=90", "aecho=0.9:0.5:55:0.12"),
 }
@@ -404,8 +405,10 @@ def story(render, final, work):
         away.append(f"min(clip((t-{at - 0.1:.3f})/0.1,0,1),clip(({end + 0.18:.3f}-t)/0.18,0,1))")
     gone = f"min(1,{'+'.join(away)})"
     out = work / "told.mp4"
-    graph.append(f"[0:a]asetnsamples=256,asplit[dry][far];[dry]volume='1-0.82*{gone}':eval=frame[near];"
-                 f"[far]lowpass=f=420,volume='0.6*{gone}':eval=frame[next];"
+    # Somebody who talks all the way through sits on top of the song instead of pushing it away.
+    near, muffled = (0.62, 0.2) if any(who == "founder" for *_, who in todo) else (0.82, 0.6)
+    graph.append(f"[0:a]asetnsamples=256,asplit[dry][far];[dry]volume='1-{near}*{gone}':eval=frame[near];"
+                 f"[far]lowpass=f=420,volume='{muffled}*{gone}':eval=frame[next];"
                  f"[near][next]{''.join(mixed)}amix=inputs={len(mixed) + 2}:normalize=0:duration=first,alimiter=limit=0.92[a]")
     run(["ffmpeg", "-v", "error", "-y", "-i", final, *inputs, "-filter_complex", ";".join(graph),
          "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
