@@ -15,8 +15,11 @@ export const clipSeconds = (engine, shot) => {
 };
 // A coding screen buys footage only when it asks for its own; otherwise it borrows.
 export const isFilmed = (shot) => shot.kind === "film" || (shot.kind === "code" && Boolean(shot.show?.trim()));
+// A shot can use a different film model from the rest of its video.
+export const engineFor = (engine, shot) => Object.hasOwn(ENGINES, shot.engine ?? "") ? shot.engine : engine;
 export const clipPrice = (engine, resolution, shot) => {
   if (!isFilmed(shot)) return 0;
+  engine = engineFor(engine, shot);
   const e = ENGINES[engine];
   return e.clip ?? e.second[resolution === "1080" ? 1080 : 720] * clipSeconds(engine, shot);
 };

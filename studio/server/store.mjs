@@ -17,7 +17,7 @@ export const writeText = (key, v) => store().set(key, v);
 export const readBytes = (key) => store().get(key, { type: "arrayBuffer" });
 export const writeBytes = (key, v) => store().set(key, v);
 export async function listKeys(prefix) {
-  return (await store().list({ prefix })).blobs.map((b) => b.key);
+  return (await store().list({ prefix })).blobs.map((b) => b.key).filter((k) => k.startsWith(prefix)); // the local test store returns some that don't
 }
 export const remove = (key) => store().delete(key);
 

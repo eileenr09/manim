@@ -1,5 +1,5 @@
 import { openBook } from "/book.js";
-import { engineSelect, filmForm, filmVoices, lengthOf, musicBox, priceLine, shotFields, sizeSelect } from "/film.js";
+import { engineSelect, filmForm, filmVoices, lengthOf, musicBox, priceLine, reworkBox, shotFields, sizeSelect } from "/film.js";
 
 const main = document.getElementById("main"), toastBox = document.getElementById("toast");
 function h(tag, props = {}, ...kids) {
@@ -240,6 +240,8 @@ async function video(id) {
     if (isFilm) { engine.addEventListener("input", reprice); res.addEventListener("input", reprice); reprice(); }
     return h("div", { class: "field" }, h("h2", {}, isFilm ? "Shot list, about " : "Storyboard, about ", length), h("p", { class: "soft" }, "Edit anything here before you make the video. Changes save as you type."),
       !["writing", "queued", "rendering"].includes(status.phase) && numberLine(board.steps, { size: (i) => spoken(board.steps[i]), onpick: (i) => document.getElementById(`step-${i}`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) }),
+      isFilm && status.whole && status.phase === "revising" && h("p", { class: "note", role: "status" }, "Reworking the whole edit. This takes a minute or two."),
+      isFilm && !working && reworkBox({ h, api, toast, job, save, refresh, beat: () => pulse.value }),
       steps,
       status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, `Writing a new ${noun}.`)
         : !working && h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, `Add a ${noun} at the end`), ask(`Add ${noun}`, isFilm ? "What should the new shot show?" : "What should the new step teach?", board.steps.length, true))),

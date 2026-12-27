@@ -6,7 +6,7 @@ import { provider, NO_AI } from "../../server/ai.mjs";
 import { groqModel, perMinute } from "../../server/groq.mjs";
 import { githubState } from "../../server/github.mjs";
 import { isFilmed } from "../../public/price.js";
-import { NO_FILM, beatOf, cleanFilm, engineOk, filmLimit, hasFilm } from "../../server/film.mjs";
+import { MOST, NO_FILM, beatOf, cleanFilm, engineOk, filmLimit, hasFilm } from "../../server/film.mjs";
 import { cleanLink } from "../../server/links.mjs";
 
 export const config = { path: "/api/*", rateLimit: { windowSize: 60, windowLimit: 300, aggregateBy: ["ip", "domain"] } };
@@ -118,7 +118,7 @@ async function route(req) {
     const job = await db.getJob(id); await idle(id);
     const board = await req.json();
     if (job.kind === "film") {
-      if (!Array.isArray(board?.steps) || !board.steps.length || board.steps.length > 15) throw new HttpError(400, "A film needs 1 to 15 shots.");
+      if (!Array.isArray(board?.steps) || !board.steps.length || board.steps.length > MOST) throw new HttpError(400, `A film needs 1 to ${MOST} shots.`);
       job.storyboard = { ...cleanFilm(board, job.links), logo: job.storyboard?.logo ?? null };
     } else job.storyboard = checkBoard(board);
     await db.saveJob(job);
@@ -133,10 +133,17 @@ async function route(req) {
   if (at === "POST jobs/:id/revise") {
     const job = await db.getJob(id); await idle(id);
     const b = await req.json(), n = job.storyboard?.steps.length ?? 0, insert = Boolean(b.insert);
-    const instruction = text(b.instruction, 2000, "Your instruction");
+    const instruction = text(b.instruction, b.whole ? 6000 : 2000, "Your instruction");
     if (!instruction) throw new HttpError(400, "Say what this step should do.");
+    if (b.whole) {
+      if (job.kind !== "film" || !n) throw new HttpError(400, "There's no shot list to rework yet.");
+      if (b.beat) { job.beat = beatOf(b.beat); await db.saveJob(job); }
+      await db.setStatus(id, { phase: "revising", whole: true });
+      await task(req, { kind: "revise", id, whole: true, instruction, url: siteUrl(req) });
+      return json({ ok: true }, 202);
+    }
     if (!Number.isInteger(b.index) || b.index < 0 || b.index > (insert ? n : n - 1)) throw new HttpError(400, "No such step.");
-    const most = job.kind === "film" ? 15 : 25;
+    const most = job.kind === "film" ? MOST : 25;
     if (insert && n >= most) throw new HttpError(400, `A video can have up to ${most} steps.`);
     await db.setStatus(id, { phase: "revising", index: b.index, insert });
     await task(req, { kind: "revise", id, index: b.index, insert, instruction, url: siteUrl(req) });

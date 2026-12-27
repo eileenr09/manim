@@ -135,8 +135,13 @@ const tasks = {
     const next = { kind: "render", id, renderId: job.renderId, url };
     try { await tasks.render(next); } catch (e) { e.during = next; throw e; }
   },
-  async revise({ id, index, insert, instruction }) {
+  async revise({ id, index, insert, instruction, whole }) {
     const job = await db.getJob(id);
+    if (whole) {
+      job.storyboard = await ai.reworkFilm(job, instruction);
+      await db.saveJob(job);
+      return db.setStatus(id, { phase: "ready" });
+    }
     const isFilm = job.kind === "film";
     const step = isFilm ? await ai.reviseShot(job, index, instruction, insert) : await ai.reviseStep(job, await db.readText(`jobs/${id}/source`), index, instruction, insert);
     if (!isFilm && !step.beats.length) throw new Error("That step came back empty. Please try again.");

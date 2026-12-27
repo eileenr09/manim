@@ -45,8 +45,9 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
     h("select", { id: `s${i}-${key}`, disabled: working, onchange: (e) => { s[key] = e.target.value; after(); } }, Object.entries(options).map(([v, name]) => h("option", { value: v, selected: s[key] === v }, name))));
   const kinds = job.links.length ? KINDS : { film: KINDS.film, code: KINDS.code, headlines: KINDS.headlines, card: KINDS.card };
   return [
-    h("div", { class: "cols shot" }, pick("Picture", "kind", kinds, () => { if (s.kind === "site") s.link ||= job.links[0]; redraw(); }), box("Seconds", "seconds", { type: "number", min: 1, max: 10, step: 0.5 }),
+    h("div", { class: "cols shot" }, pick("Picture", "kind", kinds, () => { if (s.kind === "site") s.link ||= job.links[0]; redraw(); }), box("Seconds", "seconds", { type: "number", min: 0.3, max: 10, step: "any" }),
       s.kind === "site" && pick("Page", "link", Object.fromEntries(job.links.map((l) => [l, l.replace(/^https:\/\/|\/$/g, "")])), changed),
+      isFilmed(s) && pick("Film model", "engine", { same: "Same as the video", ...Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.name.split(":")[0]])) }, changed),
       s.kind === "film" && pick("Editing", "pace", PACES, changed),
       s.kind === "film" && pick("Words appear as", "look", LOOKS, changed)),
     s.kind === "film" && h("div", { class: "shot" }, box("What the film shows", "show", { maxLength: 3000, rows: 4 }, "textarea")),
@@ -61,6 +62,17 @@ export const priceLine = (engine, res, shots) => {
   const n = shots.filter(isFilmed).length;
   return n ? `Up to ${money(filmPrice(engine, res, shots))} at fal for ${n} film ${n === 1 ? "shot" : "shots"}. Shots you haven't changed since the last time are free.` : "Free: there are no film shots.";
 };
+
+export function reworkBox({ h, api, toast, job, save, refresh, beat }) {
+  const box = h("textarea", { id: "rework", rows: 3, maxLength: 6000, placeholder: "Make it 24 short shots, every one different, cut to the song. Keep the clips I already have." });
+  return h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, h("label", { htmlFor: "rework", style: "font-weight:600;margin:0" }, "Change the whole edit")),
+    h("p", { class: "soft small", style: "margin:4px 0 10px" }, "Rewrites the shot list and buys nothing. Film shots you keep are still free to use."), box,
+    h("button", { type: "button", style: "margin-top:12px", onclick: async (e) => {
+      if (!box.value.trim()) return box.focus();
+      e.currentTarget.disabled = true; const b = e.currentTarget;
+      try { await save(); await api("POST", `jobs/${job.id}/revise`, { whole: true, instruction: box.value, beat: Number(beat()) }); await refresh(); } catch (err) { b.disabled = false; toast(err.message); }
+    } }, "Rework the edit")));
+}
 
 // Finds the speed of a song and where its beats fall, here in the browser: how
 // suddenly the sound gets louder, compared with itself one beat later.

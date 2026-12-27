@@ -324,22 +324,15 @@ def timing(render, i, d):
     return (marks[-1] - marks[0]) / FPS, [(m - marks[0]) / FPS for m in marks]
 
 
-def rapid(own, earlier, marks, seed):
+def rapid(own, marks):
     """The list of cuts: (clip, where it starts, how long, zoom)."""
-    rnd, n, cuts, seen = random.Random(seed), len(marks) - 1, [], 0
+    n, cuts = len(marks) - 1, []
     CUT = marks[1]
-    mine = [k for k in range(n) if not (earlier and k % 3 == 1)]
     room = max(0, seconds(own) - CUT - 0.1)
     for k in range(n):
         long = marks[k + 1] - marks[k]
-        if k in mine:
-            # Forward through the clip, so that the action still builds and lands.
-            clip, at = own, room * seen / max(1, len(mine) - 1)
-            seen += 1
-        else:
-            clip = rnd.choice(earlier)
-            at = rnd.uniform(0.2, 1) * max(0, seconds(clip) - CUT - 0.1)
-        cuts.append((clip, round(at, 3), round(long, 4), (1.0, 1.22, 1.08, 1.3)[k % 4]))
+        # Forward through the clip, so the action builds and no moment comes back.
+        cuts.append((own, round(room * k / max(1, n - 1), 3), round(long, 4), (1.0, 1.22, 1.08, 1.3)[k % 4]))
     return cuts
 
 
@@ -393,7 +386,7 @@ def shot(render, i, d):
             sound = 0
     elif s["kind"] == "film" and s["clip"] and s.get("pace") == "rapid":
         own = fetch(render, s["clip"], d)
-        cuts = rapid(own, [fetch(render, x["clip"], d) for x in render.steps[:i] if x["clip"]], marks, i)
+        cuts = rapid(own, marks)
         for k, (clip, at, long, zoom) in enumerate(cuts):
             inputs += ["-ss", at, "-t", long + 0.2, "-i", clip]
             graph.append(f"[{k}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=duration={long},setpts=PTS-STARTPTS,"
@@ -406,8 +399,11 @@ def shot(render, i, d):
             sound = len(cuts)
     elif s["kind"] == "film" and s["clip"]:
         clip = fetch(render, s["clip"], d)
-        inputs += ["-i", clip]
-        graph.append(f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS,format=rgba[p0]")
+        # A quick shot joins its clip once things are moving, and lands with a small punch.
+        quick = t < 1.3 and not spoken and s.get("engine") == "wan"
+        inputs += ["-ss", min(1.2, max(0, seconds(clip) - t - 0.1)) if quick else 0, "-i", clip]
+        punch = f",scale=w='trunc({w}*(1+0.12*exp(-9*t))/2)*2':h=-2:eval=frame,crop={w}:{h},setsar=1" if t < 1.3 else ""
+        graph.append(f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
         if has_sound(clip):
             sound = 0

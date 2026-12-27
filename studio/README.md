@@ -18,6 +18,8 @@ Music you upload plays through the whole video, sets the beat and dips under voi
 For a hype edit, "headlines" shots flash invented newspaper clippings, and film shots can be chopped into rapid cuts on a
 beat. Both are made in the render job, so they add nothing to the fal bill. To match a song or a TikTok sound, set its
 beats per minute, turn the drums off, and add the sound when you post.
+**Change the whole edit** rewrites the shot list from one instruction and keeps the clips you own. Each shot can use its
+own film model, so an edit can have many cheap Wan clips around a few LTX ones.
 A shot that the model refuses becomes a card. Clips are kept, so unchanged shots aren't paid for again.
 
 ## Lessons

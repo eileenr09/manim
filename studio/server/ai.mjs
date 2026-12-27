@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { askGroq, isSmall, spent } from "./groq.mjs";
 import { GUIDE, PLAN, sceneFrom } from "./pictures.mjs";
-import { FILM, FILM_DIRECTOR, SHOT, cleanFilm, cleanShot, pagesText } from "./film.mjs";
+import { FILM, FILM_DIRECTOR, MOST, SHOT, cleanFilm, cleanShot, pagesText } from "./film.mjs";
 
 // Your own Claude key comes first, then Groq. CLAUDE_API_KEY has its own name so
 // that it can't be mixed up with the key Netlify's AI Gateway adds by itself.
@@ -127,6 +127,22 @@ export async function writeFilm(job, pages) {
   }), job.links);
   if (!film.steps.length) throw new Error("No shots came back. Please try again.");
   return { ...film, logo: pages.find((p) => p.logo)?.logo ?? null };
+}
+// Changes the whole edit at once. A shot that keeps its title keeps the footage
+// already bought for it, whatever the AI does to its wording.
+export async function reworkFilm(job, instruction) {
+  const film = job.storyboard, beat = 60 / (job.beat ?? 120);
+  const next = cleanFilm(await ask({
+    best: true, maxTokens: 32000, schema: FILM, system: FILM_DIRECTOR,
+    user: `The video is for this request:\n${job.prompt.slice(0, 4000)}\n\nThis is the edit now:\n${JSON.stringify({ ...film, logo: undefined }, null, 1)}\n\nLinks: ${job.links.join(" ") || "none"}\nThe song has ${job.beat ?? 120} beats a minute, so one beat is ${beat.toFixed(3)} seconds. Give every length as a whole number of beats, in seconds.\n\n<request>\n${instruction}\n</request>\n\nReturn the whole edit after this change, with at most ${MOST} shots. Footage has been paid for: keep a film shot you still want under exactly the same title, and give new shots new titles. Never use one title twice.`,
+  }), job.links);
+  if (!next.steps.length) throw new Error("No shots came back. Please try again.");
+  const had = new Map(film.steps.map((s) => [s.title.toLowerCase(), s])), used = new Set();
+  for (const s of next.steps) {
+    const old = had.get(s.title.toLowerCase());
+    if (old?.kind === "film" && s.kind === "film" && !used.has(old)) { used.add(old); Object.assign(s, { show: old.show, take: old.take, engine: old.engine ?? "same" }); }
+  }
+  return { ...next, logo: film.logo ?? null };
 }
 export async function reviseShot(job, index, instruction, insert) {
   const film = job.storyboard;
