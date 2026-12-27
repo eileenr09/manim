@@ -185,6 +185,22 @@ async function route(req) {
     await task(req, { kind: "render", id, renderId: job.renderId, url: siteUrl(req) });
     return json({ ok: true }, 202);
   }
+  // A shot can use the user's own footage. It arrives in pieces and is kept like a bought clip.
+  if (parts[2] === "clip" && /^[0-9a-f]{24}$/.test(parts[3] ?? "")) {
+    const job = await db.getJob(id), at = `jobs/${id}/clips/${parts[3]}`; await idle(id);
+    if (job.kind !== "film") throw new HttpError(400, "Only films can have your own clips.");
+    if (req.method === "PUT") {
+      const data = await req.arrayBuffer();
+      if (!/^\d{1,2}$/.test(parts[4] ?? "") || Number(parts[4]) >= 20 || !data.byteLength || data.byteLength > 3 * 1024 * 1024) throw new HttpError(400, "Your own clips can be up to 60 MB each.");
+      if (parts[4] === "0" && Buffer.from(data.slice(4, 8)).toString("latin1") !== "ftyp") throw new HttpError(400, "Add an MP4 or MOV video.");
+      await db.writeBytes(`${at}/${Number(parts[4])}`, data);
+      return json({ ok: true });
+    }
+    const pieces = Number((req.method === "POST" ? await req.json() : {}).pieces);
+    if (!Number.isInteger(pieces) || pieces < 1 || pieces > 20) throw new HttpError(400, "That clip didn't arrive in full.");
+    await db.writeJson(`${at}.ok`, { pieces });
+    return json({ own: parts[3] });
+  }
   // Music arrives in pieces, is only ever sent to this site's own render job, and is
   // deleted with the video.
   if (parts[2] === "music") {

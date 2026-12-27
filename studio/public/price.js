@@ -18,7 +18,7 @@ export const isFilmed = (shot) => shot.kind === "film" || (shot.kind === "code" 
 // A shot can use a different film model from the rest of its video.
 export const engineFor = (engine, shot) => Object.hasOwn(ENGINES, shot.engine ?? "") ? shot.engine : engine;
 export const clipPrice = (engine, resolution, shot) => {
-  if (!isFilmed(shot)) return 0;
+  if (!isFilmed(shot) || shot.own) return 0; // your own footage is free
   engine = engineFor(engine, shot);
   const e = ENGINES[engine];
   return e.clip ?? e.second[resolution === "1080" ? 1080 : 720] * clipSeconds(engine, shot);
@@ -28,7 +28,7 @@ export const filmPrice = (engine, resolution, shots) => {
   const seen = new Set();
   return shots.reduce((n, s) => {
     const e = engineFor(engine, s), id = JSON.stringify([e, clipSeconds(e, s), s.show, s.take ?? 0]);
-    if (!isFilmed(s) || seen.has(id)) return n;
+    if (!isFilmed(s) || s.own || seen.has(id)) return n;
     seen.add(id);
     return n + clipPrice(engine, resolution, s);
   }, 0);

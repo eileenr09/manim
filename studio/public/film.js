@@ -48,14 +48,16 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
   return [
     h("div", { class: "cols shot" }, pick("Picture", "kind", kinds, () => { if (s.kind === "site") s.link ||= job.links[0]; redraw(); }), box("Seconds", "seconds", { type: "number", min: 0.3, max: 10, step: "any" }),
       s.kind === "site" && pick("Page", "link", Object.fromEntries(job.links.map((l) => [l, l.replace(/^https:\/\/|\/$/g, "")])), changed),
-      isFilmed(s) && pick("Film model", "engine", { same: "Same as the video", ...Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.name.split(":")[0]])) }, changed),
+      isFilmed(s) && !s.own && pick("Film model", "engine", { same: "Same as the video", ...Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.name.split(":")[0]])) }, changed),
       s.kind === "film" && pick("Editing", "pace", PACES, changed),
       s.kind === "film" && box("Start this many seconds into the clip (0: automatic)", "from", { type: "number", min: 0, max: 9, step: "any" }),
       s.kind === "film" && pick("Framing", "frame", { full: "The whole picture", top: "Closer, on the top part" }, changed),
       s.kind === "film" && job.music?.lead && pick("Ends with", "out", OUTS, changed),
       s.kind === "film" && pick("Words appear as", "look", LOOKS, changed)),
-    s.kind === "film" && h("div", { class: "shot" }, box("What the film shows", "show", { maxLength: 3000, rows: 4 }, "textarea")),
+    s.kind === "film" && ownClip({ h, shot: s, i, job, working, changed, redraw }),
+    s.kind === "film" && !s.own && h("div", { class: "shot" }, box("What the film shows", "show", { maxLength: 3000, rows: 4 }, "textarea")),
     s.kind === "code" && h("div", { class: "shot" }, box("Code that types itself", "code", { maxLength: 800, rows: 7, class: "mono", spellcheck: false }, "textarea")),
+    s.kind === "code" && h("div", { class: "shot" }, box("Words over the fight (after a | they change on the first hit)", "cap", { type: "text", maxLength: 90 })),
     s.kind === "code" && h("div", { class: "shot" }, box("New footage for the fight (leave empty to reuse your rapid film shot for free)", "show", { maxLength: 3000, rows: 2 }, "textarea")),
     h("div", { class: "cols shot" }, box({ code: "Button", card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box({ card: "Button or web address", code: "Result after the hit" }[s.kind] ?? "Smaller second line", "sub", { type: "text", maxLength: 90 })),
     h("div", { class: "shot" }, box("The narrator says", "say", { type: "text", maxLength: 400 })),
@@ -64,8 +66,33 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
   ];
 }
 
+// Your own footage in place of a clip made by AI: a screen recording of a game, for example.
+function ownClip({ h, shot: s, i, job, working, changed, redraw }) {
+  const said = h("p", { class: "soft small", role: "status" }, s.own ? "This shot uses your own clip. It costs nothing." : "Free. MP4 or MOV, up to 60 MB, such as a screen recording.");
+  const file = h("input", { type: "file", id: `s${i}-own`, accept: "video/mp4,video/quicktime,.mp4,.mov", disabled: working, onchange: async () => {
+    const f = file.files[0]; if (!f) return;
+    try {
+      s.own = await sendClip(job.id, f, (p) => { said.textContent = `Uploading, ${p}%`; });
+      await changed(); redraw();
+    } catch (e) { said.textContent = e.message; } finally { file.value = ""; }
+  } });
+  return h("div", { class: "shot" }, h("label", { htmlFor: `s${i}-own` }, s.own ? "Swap your clip for another" : "Use your own clip instead"), file, said,
+    s.own && !working && h("button", { type: "button", class: "plain danger", onclick: () => { s.own = ""; changed(); redraw(); } }, "Stop using my clip"));
+}
+export async function sendClip(id, file, progress = () => {}) {
+  if (file.size > 60e6) throw new Error("Your own clips can be up to 60 MB each.");
+  const key = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join(""), size = 3 * 1024 * 1024, pieces = Math.ceil(file.size / size);
+  for (let n = 0; n <= pieces; n++) {
+    progress(Math.round(n / pieces * 100));
+    const r = n < pieces ? await fetch(`/api/jobs/${id}/clip/${key}/${n}`, { method: "PUT", body: file.slice(n * size, (n + 1) * size) })
+      : await fetch(`/api/jobs/${id}/clip/${key}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pieces }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "The upload was interrupted. Please try again.");
+  }
+  return key;
+}
+
 export const priceLine = (engine, res, shots) => {
-  const n = shots.filter(isFilmed).length;
+  const n = shots.filter((s) => isFilmed(s) && !s.own).length;
   return n ? `Up to ${money(filmPrice(engine, res, shots) + linesPrice(shots))} at fal for ${n} film ${n === 1 ? "shot" : "shots"}. Shots you haven't changed since the last time are free.` : "Free: there are no film shots.";
 };
 

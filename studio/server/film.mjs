@@ -58,7 +58,8 @@ export function cleanShot(s, links) {
   let kind = KINDS.includes(s?.kind) ? s.kind : "film";
   const link = links.includes(s?.link) ? s.link : links.includes(cleanLink(String(s?.link ?? "") || " ")) ? cleanLink(s.link) : "";
   if (kind === "site" && !link && !links.length) kind = "card";
-  if (kind === "film" && !cut(s?.show, 10)) kind = "card";
+  const own = kind === "film" && /^[0-9a-f]{24}$/.test(s?.own ?? "") ? s.own : ""; // the user's own footage instead of a bought clip
+  if (kind === "film" && !own && !cut(s?.show, 10)) kind = "card";
   const code = kind === "code" ? String(s?.code ?? "").replace(/\r/g, "").replace(/\t/g, "    ").split("\n").map((l) => l.trimEnd().slice(0, 60)).slice(0, 12).join("\n").replace(/^\n+|\n+$/g, "") : "";
   return {
     title: cut(s?.title, 80) || "Shot", kind, seconds: Math.round(Math.max(0.3, Math.min(10, Number(s?.seconds) || 4)) * 100) / 100,
@@ -69,7 +70,8 @@ export function cleanShot(s, links) {
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
     out: ["whip", "negative", "black"].includes(s?.out) ? s.out : "cut", // how the shot ends when the song leads
     from: Math.max(0, Math.min(9, Number(s?.from) || 0)), frame: s?.frame === "top" ? "top" : "full", // seconds into the clip, and which part of the picture
-    mute: s?.mute === true, // the clip's own sound is left out
+    cap: kind === "code" ? cut(s?.cap, 90) : "", // words over a coding battle; after a "|", what they change to on the first hit
+    own, mute: s?.mute === true, // the clip's own sound is left out
     line: cut(s?.line, 120), who: Object.hasOwn(CAST, s?.who ?? "") ? s.who : "hero", lineAt: Math.max(0, Math.min(16, Number(s?.lineAt) || 0)), // spoken behind the shot, from this beat of it
     take: Math.max(0, Math.min(99, Math.trunc(Number(s?.take)) || 0)), // raised to film the same words again
   };

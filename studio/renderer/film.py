@@ -560,7 +560,16 @@ def shot(render, i, d):
         for k, (b, a, z) in enumerate(zip(bars, [0, *lands], [*lands, t + 1])):
             graph.append(f"[h{k}][{b}:v]overlay={cx}:0:enable='gte(t,{a})*lt(t,{z})'[h{k + 1}]")
         glow = "+".join(f"{0.2 if len(lands) == 1 else 0.09}*exp(-11*max(0,t-{x}))*gte(t,{x})" for x in lands)
-        graph.append(f"[h{len(bars)}]eq=brightness='{glow}':eval=frame{',' + pulse(render, i, d, marks, w, h, calm=True) if hits else ''},format=rgba[p0]")
+        caps = [x.strip() for x in str(s.get("cap") or "").split("|")][:2]
+        if caps[0]:
+            size = lambda x: round(min(cw * 0.074, cw * 0.82 / (len(x) * 0.6)))  # noqa: E731
+            for k, x in enumerate(caps):
+                art = draw(f"<div>{html.escape(x)}</div>", d / f"cap{k}.png", cw, ch, f"body{{display:flex;align-items:flex-end;justify-content:center;padding-bottom:{ch * .05:.0f}px}} div{{font-size:{size(x)}px;font-weight:900;white-space:nowrap;paint-order:stroke;-webkit-text-stroke:{size(x) * .16:.0f}px #000c;text-shadow:0 0 {size(x) * .4:.0f}px #000}}")
+                n = still(art)
+                when = f"gte(t,{lands[0] if k else 0})" + (f"*lt(t,{lands[0]})" if not k and len(caps) > 1 else "")
+                graph.append(f"[h{len(bars) + k}][{n}:v]overlay={cx}:0:enable='{when}'[h{len(bars) + k + 1}]")
+        last = len(bars) + (len(caps) if caps[0] else 0)
+        graph.append(f"[h{last}]eq=brightness='{glow}':eval=frame{',' + pulse(render, i, d, marks, w, h, calm=True) if hits else ''},format=rgba[p0]")
         picture = "p0"
         drums = beat(d / "beat.wav", t, lands, keys)
         if s["clip"] and has_sound(fight):
@@ -585,7 +594,7 @@ def shot(render, i, d):
         uses, at = played(render, i, d)
         # Another shot from the same clip carries on where the last one stopped, framed closer.
         at = min(at, max(0, seconds(clip) - t - 0.05)) if uses else min(1.2, max(0, seconds(clip) - t - 0.1)) if quick else 0
-        close, high = (1, 1.3, 1.15)[uses % 3], 0.4
+        close, high = 1 if s.get("own") else (1, 1.3, 1.15)[uses % 3], 0.4
         if s.get("from"):
             at = min(float(s["from"]), max(0, seconds(clip) - t - 0.05))
         if s.get("frame") == "top":

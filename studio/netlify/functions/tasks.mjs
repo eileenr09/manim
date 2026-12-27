@@ -47,9 +47,10 @@ async function makeClips(t, job) {
   const shots = job.storyboard.steps, clips = shots.map(() => null), waiting = [];
   for (const [i, shot] of shots.entries()) {
     if (!isFilmed(shot)) continue;
-    const request = film.clipRequest(job, shot), key = film.clipKey(request, shot.take ?? 0), at = `jobs/${t.id}/clips/${key}`;
+    const request = film.clipRequest(job, shot), key = shot.own || film.clipKey(request, shot.take ?? 0), at = `jobs/${t.id}/clips/${key}`;
     waiting.push({ i, request, key, at, price: clipPrice(job.engine, job.resolution, shot), done: await db.readJson(`${at}.ok`), ticket: await db.readJson(`${at}.order`) });
   }
+  if (shots.some((s, i) => s.own && !waiting.find((w) => w.i === i)?.done)) throw new Error("One of your own clips didn't arrive in full. Add it to its shot again.");
   // An order fal locked or rejected was never made: take it off the bill and order it again.
   for (const w of waiting) {
     if (w.done || !w.ticket) continue;
