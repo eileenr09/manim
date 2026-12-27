@@ -5,10 +5,10 @@ import { cleanLink } from "./links.mjs";
 
 const str = { type: "string" };
 const obj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-export const KINDS = ["film", "headlines", "site", "card"], LOOKS = ["caption", "neon", "impact"], PACES = ["normal", "rapid"];
+export const KINDS = ["film", "code", "headlines", "site", "card"], LOOKS = ["caption", "neon", "impact"], PACES = ["normal", "rapid"];
 export const SHOT = obj({
   title: str, kind: { type: "string", enum: KINDS }, seconds: { type: "number" }, show: str,
-  text: str, sub: str, look: { type: "string", enum: LOOKS }, pace: { type: "string", enum: PACES }, say: str, link: str,
+  code: str, text: str, sub: str, look: { type: "string", enum: LOOKS }, pace: { type: "string", enum: PACES }, say: str, link: str,
 });
 export const FILM = obj({ title: str, summary: str, background: str, accent: str, accent2: str, steps: { type: "array", items: SHOT } });
 
@@ -16,11 +16,12 @@ export const FILM_DIRECTOR = `You direct short videos for social media: ads, pro
 
 A video is a list of shots. Each shot is:
 - title: two to four words naming the shot, for the editing screen only.
-- kind: "film" (footage made by an AI video model), "headlines" (invented newspaper clippings that flicker past about eight a second, with the same words highlighted in yellow and locked in the centre of every one), "site" (a real screenshot of one of the given links, scrolling inside a browser window) or "card" (a designed end card with the logo and words).
+- kind: "film" (footage made by an AI video model), "code" (a coding battle: a fight with health bars above a code editor where code types itself, a button is pressed, and the hit lands), "headlines" (invented newspaper clippings that flicker past about eight a second, with the same words highlighted in yellow and locked in the centre of every one), "site" (a real screenshot of one of the given links, scrolling inside a browser window; it shows what a visitor sees without signing in, so never use it for a page behind a login) or "card" (a designed end card with the logo and words).
 - seconds: 1 to 8. Most shots are 3 to 5, or 1.5 to 3 in a rapid edit.
 - pace: "rapid" chops a film shot into cuts of half a second with zooms and a beat, mixed with glimpses of the film shots before it. Use it for hype edits, fights and montages, with lengths in whole or half seconds. "normal" is one unbroken shot, and is used for everything that isn't film.
-- show: for "film", the prompt for the video model. For the others, "".
-- text: words drawn on top, sharp and exactly as you write them. At most 7 words, or "". On a card this is the headline. For "headlines" it is the highlighted phrase, 1 to 4 words such as "Born to Win".
+- show: for "film", the prompt for the video model. For "code", "" to reuse the fight from another film shot at no cost, or a prompt for new footage of the fight. For the others, "".
+- code: for "code", 5 to 9 short lines of real, correct code that solves one small problem, at most 36 characters a line, indented with spaces. Otherwise "".
+- text: words drawn on top, sharp and exactly as you write them. At most 7 words, or "". On a card this is the headline. For "headlines" it is the highlighted phrase, 1 to 4 words such as "Born to Win". For "code" it is the button, such as "Run tests & attack", and sub is the result, such as "12/12 tests passed".
 - sub: a smaller second line, at most 6 words, or "". On a card this is the call to action or web address.
 - look: how the words appear. "caption" is bold white at the top, for a hook such as "POV: your code just landed a hit". "neon" is a glowing sign in the middle. "impact" slams in halfway through, for one or two words such as "K.O.".
 - say: what a narrator says, or "". At most 2 words per second of the shot.
@@ -55,10 +56,12 @@ export function cleanShot(s, links) {
   const link = links.includes(s?.link) ? s.link : links.includes(cleanLink(String(s?.link ?? "") || " ")) ? cleanLink(s.link) : "";
   if (kind === "site" && !link && !links.length) kind = "card";
   if (kind === "film" && !cut(s?.show, 10)) kind = "card";
+  const code = kind === "code" ? String(s?.code ?? "").replace(/\r/g, "").replace(/\t/g, "    ").split("\n").map((l) => l.trimEnd().slice(0, 60)).slice(0, 12).join("\n").replace(/^\n+|\n+$/g, "") : "";
   return {
     title: cut(s?.title, 80) || "Shot", kind, seconds: Math.round(Math.max(1, Math.min(10, Number(s?.seconds) || 4)) * 2) / 2,
+    code: kind === "code" ? code || "def solve(values):\n    best = 0\n    for v in values:\n        best = max(best, v)\n    return best" : "",
     pace: kind === "film" && s?.pace === "rapid" ? "rapid" : "normal",
-    show: cut(s?.show, 3000), text: cut(s?.text, 90) || (kind === "headlines" ? cut(s?.title, 40) || "Breaking" : ""), sub: cut(s?.sub, 90), look: LOOKS.includes(s?.look) ? s.look : "caption",
+    show: cut(s?.show, 3000), text: cut(s?.text, 90) || (kind === "headlines" ? cut(s?.title, 40) || "Breaking" : kind === "code" ? "Run tests & attack" : ""), sub: cut(s?.sub, 90), look: LOOKS.includes(s?.look) ? s.look : "caption",
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
     take: Math.max(0, Math.min(99, Math.trunc(Number(s?.take)) || 0)), // raised to film the same words again
   };

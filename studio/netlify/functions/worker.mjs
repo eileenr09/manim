@@ -45,6 +45,11 @@ async function route(req, id, renderId, at, arg, piece) {
     if (!c) throw new HttpError(404, "Not found");
     return new Response(c, { headers: { "content-type": "application/octet-stream" } });
   }
+  if (at === "GET music") {
+    const c = manifest.music && await db.readBytes(`jobs/${id}/music/${manifest.music.key}/${num(arg, manifest.music.pieces)}`);
+    if (!c) throw new HttpError(404, "Not found");
+    return new Response(c, { headers: { "content-type": "application/octet-stream" } });
+  }
   if (at === "POST progress") {
     const b = await req.json();
     await db.setStatus(id, { phase: "rendering", renderId, stage: String(b.stage).slice(0, 40), done: Number(b.done) || 0, total: manifest.steps.length, steps: b.steps });

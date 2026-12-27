@@ -1,5 +1,5 @@
 // A short lesson and a short film used by the rehearsal.
-const base = { pace: "normal", sub: "", look: "caption", say: "", link: "", show: "" };
+const base = { code: "", pace: "normal", sub: "", look: "caption", say: "", link: "", show: "" };
 export const film = {
   title: "Level up your code", summary: "A tired programmer presses Enter, and the code fights back.",
   background: "#0b1220", accent: "#2fe0d0", accent2: "#a45cff",
@@ -7,6 +7,7 @@ export const film = {
     { ...base, title: "The headlines", kind: "headlines", seconds: 2, text: "Born to Win" },
     { ...base, title: "The hook", kind: "film", seconds: 3, text: "POV: your code just landed a hit", show: "A tired young programmer in a dark hoodie presses a key, and teal light bursts from the keyboard across his astonished face." },
     { ...base, title: "The fight", kind: "film", pace: "rapid", seconds: 4, text: "K.O.", sub: "All tests passed", look: "impact", show: "Two armoured robots, one green and one red, fight in a dark arena as streams of teal light strike the red one." },
+    { ...base, title: "The code", kind: "code", seconds: 3, text: "Run tests & attack", sub: "12/12 tests passed", code: "def solve(values):\n    best = 0\n    for v in values:\n        best = max(best, v)\n    return best" },
     { ...base, title: "The site", kind: "site", seconds: 3, text: "Real coding battles", link: "https://demo.example/" },
     { ...base, title: "End card", kind: "card", seconds: 3, text: "Level up your code", sub: "demo.example" },
   ],

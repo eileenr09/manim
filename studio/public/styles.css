@@ -69,6 +69,7 @@ label { font-weight: 600; display: block; margin-bottom: 6px; }
 .tabs a:hover { color: var(--ink); } .tabs a[aria-current] { color: var(--ink); border-color: var(--amber); }
 
 /* Storyboard */
+textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: .95rem; white-space: pre; overflow-x: auto; }
 .shot { margin-top: 14px; } .shot label { font-size: .95rem; }
 .step { display: grid; grid-template-columns: 64px 1fr; padding: 30px 0 22px; border-top: 1px solid var(--rule); }
 .step > .n { font: 600 2.4rem/1 var(--book); }

@@ -8,7 +8,7 @@ import { Later, pause, withDeadline } from "../../server/groq.mjs";
 import { startRender } from "../../server/github.mjs";
 import * as film from "../../server/film.mjs";
 import { readLinks } from "../../server/links.mjs";
-import { clipPrice } from "../../public/price.js";
+import { clipPrice, isFilmed } from "../../public/price.js";
 
 export const config = { path: "/internal/tasks", background: true };
 
@@ -46,7 +46,7 @@ const PIECE = 3 * 1024 * 1024;
 async function makeClips(t, job) {
   const shots = job.storyboard.steps, clips = shots.map(() => null), waiting = [];
   for (const [i, shot] of shots.entries()) {
-    if (shot.kind !== "film") continue;
+    if (!isFilmed(shot)) continue;
     const request = film.clipRequest(job, shot), key = film.clipKey(request, shot.take ?? 0), at = `jobs/${t.id}/clips/${key}`;
     waiting.push({ i, request, key, at, price: clipPrice(job.engine, job.resolution, shot), done: await db.readJson(`${at}.ok`), ticket: await db.readJson(`${at}.order`) });
   }
@@ -106,7 +106,7 @@ async function renderFilm(t, job) {
     steps.push({ ...shot, say, audio: await voiceOver(job, say), clip: clips[i] });
   }
   if (!(await current(t))) return;
-  await db.writeJson(`jobs/${t.id}/manifest`, { kind: "film", renderId: t.renderId, voice: job.voice, resolution: job.resolution, shape: job.shape, links: job.links, beat: job.beat ?? 120, drums: job.drums !== false, ...style, steps });
+  await db.writeJson(`jobs/${t.id}/manifest`, { kind: "film", renderId: t.renderId, voice: job.voice, resolution: job.resolution, shape: job.shape, links: job.links, beat: job.beat ?? 120, drums: job.drums !== false, music: job.music ?? null, ...style, steps });
   await db.setStatus(t.id, { phase: "queued", renderId: t.renderId });
   await startRender({ job_id: t.id, render_id: t.renderId, studio_url: t.url, kind: "film" });
 }

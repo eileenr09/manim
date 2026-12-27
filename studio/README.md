@@ -13,6 +13,8 @@ A Netlify website that makes two kinds of video:
    A GitHub Actions job then adds the words, real screenshots of your pages, the end card and the voice.
 
 Video models garble lettering, so words, logos and web pages are never left to them: `renderer/film.py` draws those.
+"Coding battle" shots type code into an editor under a fight with health bars. They reuse a film shot's footage for free.
+Music you upload plays through the whole video, sets the beat and dips under voices; use only music you may use.
 For a hype edit, "headlines" shots flash invented newspaper clippings, and film shots can be chopped into rapid cuts on a
 beat. Both are made in the render job, so they add nothing to the fal bill. To match a song or a TikTok sound, set its
 beats per minute, turn the drums off, and add the sound when you post.

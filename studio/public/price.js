@@ -13,8 +13,10 @@ export const clipSeconds = (engine, shot) => {
   const { lengths } = ENGINES[engine];
   return lengths.find((n) => n >= shotSeconds(shot)) ?? lengths.at(-1);
 };
+// A coding screen buys footage only when it asks for its own; otherwise it borrows.
+export const isFilmed = (shot) => shot.kind === "film" || (shot.kind === "code" && Boolean(shot.show?.trim()));
 export const clipPrice = (engine, resolution, shot) => {
-  if (shot.kind !== "film") return 0;
+  if (!isFilmed(shot)) return 0;
   const e = ENGINES[engine];
   return e.clip ?? e.second[resolution === "1080" ? 1080 : 720] * clipSeconds(engine, shot);
 };

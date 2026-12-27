@@ -267,6 +267,8 @@ class Render:
         media("ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", listing, "-c:v", "copy",
               "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "160k",
               "-movflags", "+faststart", final)
+        if self.m.get("music"):
+            film.score(self, final, chapters, WORK)
         return final, chapters, "WEBVTT\n\n" + "\n".join(cues)
 
     def upload(self, final, chapters, vtt):

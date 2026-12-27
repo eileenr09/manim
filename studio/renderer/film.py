@@ -11,6 +11,7 @@ import html
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -195,6 +196,84 @@ mark{{position:relative;background:#f7e84a;color:#141310;padding:.04em .12em;bor
     return out[:count]
 
 
+WORDS_IN_CODE = re.compile(r"""(?P<c>\#.*|//.*)|(?P<s>"[^"]*"|'[^']*')|(?P<k>\b(?:def|return|for|while|if|elif|else|in|not|and|or|is|None|True|False|import|from|class|const|let|var|function|new|int|void|public|static)\b)|(?P<n>\b\d+\b)|(?P<f>\b\w+(?=\())""")
+
+
+def coloured(line):
+    out, at = [], 0
+    for m in WORDS_IN_CODE.finditer(line):
+        out += [html.escape(line[at:m.start()]), f"<u class={m.lastgroup}>{html.escape(m.group())}</u>"]
+        at = m.end()
+    return "".join(out) + html.escape(line[at:])
+
+
+def coding(s, style, d, w, h, t, hit):
+    """The editor panel at every moment: code typing itself, the button, the result.
+    Returns (listing of pictures for FFmpeg, when keys are pressed)."""
+    lines, a = s["code"].split("\n"), style["accent"]
+    total = sum(map(len, lines)) + len(lines)
+    typed = max(4, min(34, round(hit * 0.86 * 11)))
+    states = [(round(total * (k + 1) / typed), "") for k in range(typed)] + [(total, "down"), (total, "done")]
+    f = min(w * 0.88 / ((max(28, max(map(len, lines))) + 5) * 0.61), h * 0.52 / (max(6, len(lines)) * 1.5))
+    bar, label = f * 2, html.escape(s["text"])
+    def panel(shown, mode):
+        rows, left = [], shown
+        for n, line in enumerate(lines):
+            if left <= 0:
+                break
+            here, left = line[:left], left - len(line) - 1
+            rows.append(f"<div><i>{n + 1}</i>{coloured(here)}{'<s></s>' if left <= 0 or n == len(lines) - 1 else ''}</div>")
+        result = f"<em>{html.escape(s['sub'])}</em>" if mode == "done" and s["sub"] else ""
+        return f"<section><main class=e><header><b style='background:#ff5f57'></b><b style='background:#febc2e'></b><b style='background:#28c840'></b><span>solution</span></header><pre>{''.join(rows)}</pre></main><p class='{mode}'>{label}</p>{result}</section>"
+    css = f"""body{{text-align:left}} section{{position:relative;width:{w}px;height:{h}px;overflow:hidden;background:radial-gradient(circle at 50% 100%,{a}30,transparent 60%),{style['background']}}}
+.e{{position:absolute;left:4%;right:4%;top:4%;height:72%;background:#111824;border:2px solid {a};border-radius:{f * .5:.0f}px;box-shadow:0 0 {f:.0f}px {a}66;overflow:hidden}}
+header{{height:{bar:.0f}px;background:#1d2636;display:flex;align-items:center;gap:{f * .35:.0f}px;padding:0 {f * .8:.0f}px}} header b{{width:{f * .55:.0f}px;height:{f * .55:.0f}px;border-radius:50%}} header span{{margin-left:{f * .5:.0f}px;font:600 {f * .8:.0f}px 'DejaVu Sans Mono',monospace;color:#cfe}}
+pre{{font:{f:.1f}px/1.5 'DejaVu Sans Mono',monospace;padding:{f * .5:.0f}px 0;color:#e6edf6}} pre div{{white-space:pre;height:1.5em}} pre i{{display:inline-block;width:2.4em;padding-right:.9em;text-align:right;font-style:normal;color:#5c6b80}}
+u{{text-decoration:none}} .k{{color:#5ab0ff}} .n{{color:#c6e377}} .s{{color:#f5b86b}} .c{{color:#6f7f94}} .f{{color:#59e0c8}} pre s{{display:inline-block;width:.12em;height:1.1em;background:{a};vertical-align:-.18em}}
+p{{position:absolute;left:50%;bottom:5%;transform:translateX(-50%);height:14%;display:grid;place-items:center;padding:0 1.6em;font-size:{min(h * .062, w * .05):.0f}px;font-weight:800;white-space:nowrap;background:#1c4a5e;border:2px solid {a};border-radius:.5em;box-shadow:0 0 .6em {a}55}}
+p.down,p.done{{background:{a};color:#04121a;box-shadow:0 0 2em {a};transform:translateX(-50%) scale(.95)}}
+em{{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) rotate(-3deg);font-size:{min(h * .1, w * 1.5 / max(12, len(s['sub']))):.0f}px;font-weight:900;font-style:normal;white-space:nowrap;padding:.35em .7em;border-radius:.3em;background:#04121aee;color:#7dffb0;border:3px solid #7dffb0;box-shadow:0 0 1em #7dffb088}}"""
+    pages, per = [], max(1, 14000 // h)
+    for k in range(0, len(states), per):
+        part = states[k:k + per]
+        sheet = draw("".join(panel(*x) for x in part), d / f"code{k}.png", w, h * len(part), css)
+        for n in range(len(part)):
+            page = d / f"state{k + n}.png"
+            run(["ffmpeg", "-v", "error", "-y", "-i", sheet, "-vf", f"crop={w}:{h}:0:{n * h}", page])
+            pages.append(page)
+    step = hit * 0.86 / typed
+    long = [step] * typed + [hit * 0.14, t - hit + 1]
+    listing = d / "states.txt"
+    listing.write_text("".join(f"file '{p}'\nduration {x:.4f}\n" for p, x in zip(pages, long, strict=True)) + f"file '{pages[-1]}'\n")
+    return listing, [k * step for k in range(typed)] + [hit * 0.86]
+
+
+def health(style, d, w, h, name, foe):
+    b = min(w, h * 1.4)
+    row = lambda who, v, c, side: f"<div style='text-align:{side}'><span>{who}</span><b><i style='width:{v}%;background:{c};float:{side}'></i></b></div>"  # noqa: E731
+    return draw(row("YOU", 82, "linear-gradient(#6fe36a,#2fa53a)", "left") + row("RIVAL", foe, "linear-gradient(#ff6a62,#c3262c)", "right"), d / name, w, h,
+                f"body{{display:flex;gap:6%;padding:{h * .06:.0f}px 4% 0;background:linear-gradient(#000a,transparent 30%)}} div{{flex:1}} span{{font-size:{b * .036:.0f}px;font-weight:800;text-shadow:0 0 6px #000}} b{{display:block;height:{b * .032:.0f}px;margin-top:4px;border:2px solid #fff;background:#0009}} i{{height:100%}}")
+
+
+def score(render, final, chapters, work):
+    """Lay the uploaded song under the whole video. It is loudest where nobody talks."""
+    m, song = render.m["music"], work / "song"
+    with song.open("wb") as f:
+        for n in range(m["pieces"]):
+            f.write(render.studio.call("GET", f"music/{n}"))
+    t = seconds(final)
+    level = "1"
+    for c, s in zip(chapters, render.steps, strict=True):
+        loud = 0.4 if s["say"] else 0.5 if s["kind"] == "film" and s.get("pace") != "rapid" else 0.75 if s["kind"] in ("film", "code") else 1
+        level = f"if(gte(t,{c['at']}),{loud},{level})"
+    out = work / "scored.mp4"
+    run(["ffmpeg", "-v", "error", "-y", "-i", final, "-ss", m["start"], "-i", song, "-filter_complex",
+         f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000,asetnsamples=1024,volume='{level}':eval=frame,apad,atrim=duration={t:.3f},afade=out:st={max(0, t - 0.8):.2f}:d=0.8[s];"
+         "[0:a][s]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9[a]",
+         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
+    out.replace(final)
+
+
 def beat(path, t, hits, clicks=()):
     """A drum on every cut and a tick on every page, so an edit has a pulse without a song."""
     rate, rnd = 48000, random.Random(7)
@@ -290,6 +369,28 @@ def shot(render, i, d):
         graph.append(f"[0:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},scale=w='trunc({w}*(1+0.1*t/{t})/2)*2':h=-2:eval=frame,crop={w}:{h},format=rgba[p0]")
         picture = "p0"
         drums = beat(d / "beat.wav", t, marks[:-1], [k * page for k in range(n)])
+    elif s["kind"] == "code":
+        hit = marks[max(1, round((len(marks) - 1) * 0.62))] if len(marks) > 2 else t * 0.62
+        # Tall: the fight above, the editor below. Wide: side by side.
+        (pw, ph, px, py), (cw, ch, cx) = ((w, round(h * 0.58 / 2) * 2, 0, h - round(h * 0.58 / 2) * 2), (w, h - round(h * 0.58 / 2) * 2, 0)) if w < h else ((w // 4 * 2, h, 0, 0), (w - w // 4 * 2, h, w // 4 * 2))
+        listing, keys = coding(s, m, d, pw, ph, t, hit)
+        others = sorted((k for k, x in enumerate(render.steps) if x["clip"] and x["kind"] == "film"), key=lambda k: (render.steps[k].get("pace") != "rapid", k > i, abs(k - i)))
+        clip = s["clip"] or (render.steps[others[0]]["clip"] if others else None)
+        if clip:
+            fight = fetch(render, clip, d)
+            # The end of the clip is the best part: let it play into the hit.
+            inputs += ["-ss", max(0, seconds(fight) - t - 0.2 - (i % 3) * 0.7), "-i", fight]
+        else:
+            inputs += ["-loop", "1", "-i", draw("", d / "back.png", cw, ch, f"body{{{backdrop(m, cw, ch)}}}")]
+        graph.append(f"[0:v]scale={cw}:{ch}:force_original_aspect_ratio=increase:flags=lanczos,crop={cw}:{ch}:(iw-ow)/2:(ih-oh)*0.42,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS,pad={w}:{h}:{cx}:0[f0]")
+        inputs += ["-f", "concat", "-safe", "0", "-i", listing]
+        full, low = still(health(m, d, cw, ch, "hp1.png", 67)), still(health(m, d, cw, ch, "hp2.png", 6))
+        graph.append(f"[1:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t}[ed];[f0][ed]overlay={px}:{py}[f1];[f1][{full}:v]overlay={cx}:0:enable='lt(t,{hit})'[f2];[f2][{low}:v]overlay={cx}:0:enable='gte(t,{hit})',"
+                     f"eq=brightness='0.2*exp(-11*max(0,t-{hit}))*gte(t,{hit})':eval=frame,format=rgba[p0]")
+        picture = "p0"
+        drums = beat(d / "beat.wav", t, [hit], keys)
+        if s["clip"] and has_sound(fight):
+            sound = 0
     elif s["kind"] == "film" and s["clip"] and s.get("pace") == "rapid":
         own = fetch(render, s["clip"], d)
         cuts = rapid(own, [fetch(render, x["clip"], d) for x in render.steps[:i] if x["clip"]], marks, i)
@@ -349,7 +450,7 @@ def shot(render, i, d):
             n = still(p)
             graph.append(f"[{n}:v]format=rgba,fade=in:st={at}:d=0.35:alpha=1[l{k}];[c{k}][l{k}]overlay=x=0:y='H*0.03*pow(max(0,1-max(0,t-{at})/0.5),3)':shortest=1[c{k + 1}]")
         picture = f"c{len(layers)}"
-    elif s["kind"] != "headlines" and (s["text"] or s["sub"]):
+    elif s["kind"] not in ("headlines", "code") and (s["text"] or s["sub"]):
         n = still(words({**s, "look": "caption"} if s["kind"] == "site" else s, m, d / "words.png", w, h))
         fade, where = arrive("caption" if s["kind"] == "site" else s["look"], t)
         graph.append(f"[{n}:v]format=rgba,{fade}[w];[{picture}][w]overlay={where}:shortest=1[pw]")
@@ -362,7 +463,7 @@ def shot(render, i, d):
         graph.append(f"[{sound}:a]{tidy},apad,atrim=duration={t},afade=in:d=0.05,afade=out:st={t - 0.15:.2f}:d=0.15,volume={0.28 if spoken else 0.9}[a0]")
     else:
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={t}[a0]")
-    if drums and m.get("drums", True):
+    if drums and (m.get("drums", True) or s["kind"] == "code"):
         inputs += ["-i", drums]
         n = sum(x == "-i" for x in inputs) - 1
         graph[-1] = graph[-1].removesuffix("[a0]") + "[a9]"

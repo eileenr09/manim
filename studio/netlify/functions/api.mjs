@@ -5,6 +5,7 @@ import { voices, validVoice } from "../../server/voice.mjs";
 import { provider, NO_AI } from "../../server/ai.mjs";
 import { groqModel, perMinute } from "../../server/groq.mjs";
 import { githubState } from "../../server/github.mjs";
+import { isFilmed } from "../../public/price.js";
 import { NO_FILM, beatOf, cleanFilm, engineOk, filmLimit, hasFilm } from "../../server/film.mjs";
 import { cleanLink } from "../../server/links.mjs";
 
@@ -148,7 +149,7 @@ async function route(req) {
     const isFilm = job.kind === "film";
     if (!validVoice(b.voice) && !(isFilm && b.voice === "none")) throw new HttpError(400, "Pick a voice.");
     if (isFilm) { job.beat = beatOf(b.beat ?? job.beat); job.drums = (b.drums ?? job.drums) !== false; }
-    if (isFilm && job.storyboard.steps.some((s) => s.kind === "film")) {
+    if (isFilm && job.storyboard.steps.some(isFilmed)) {
       if (!hasFilm()) throw new HttpError(503, NO_FILM);
       if (b.engine && !engineOk(b.engine)) throw new HttpError(400, "Pick a film model.");
       job.engine = b.engine ?? job.engine;
@@ -158,6 +159,29 @@ async function route(req) {
     await db.setStatus(id, { phase: "writing", renderId: job.renderId, done: 0, total: job.storyboard.steps.length });
     await task(req, { kind: "render", id, renderId: job.renderId, url: siteUrl(req) });
     return json({ ok: true }, 202);
+  }
+  // Music arrives in pieces, is only ever sent to this site's own render job, and is
+  // deleted with the video.
+  if (parts[2] === "music") {
+    const job = await db.getJob(id); await idle(id);
+    if (job.kind !== "film") throw new HttpError(400, "Only films can have music.");
+    const key = parts[3] ?? "";
+    if (req.method !== "DELETE" && !/^[0-9a-f]{16}$/.test(key)) throw new HttpError(404, "Not found");
+    if (req.method === "PUT") {
+      const n = Number(parts[4]), data = await req.arrayBuffer();
+      if (!/^\d{1,2}$/.test(parts[4] ?? "") || n >= 12 || !data.byteLength || data.byteLength > 3 * 1024 * 1024) throw new HttpError(400, "Music files can be up to 36 MB.");
+      await db.writeBytes(`jobs/${id}/music/${key}/${n}`, data);
+      return json({ ok: true });
+    }
+    if (req.method === "POST") {
+      const b = await req.json(), pieces = Number(b.pieces);
+      if (!Number.isInteger(pieces) || pieces < 1 || pieces > 12) throw new HttpError(400, "That music file didn't arrive in full.");
+      Object.assign(job, { music: { key, pieces, name: text(b.name ?? "", 200, "Name"), start: Math.max(0, Math.min(3600, Number(b.start) || 0)) }, beat: beatOf(b.beat), drums: false });
+    } else if (req.method === "DELETE") job.music = null;
+    else throw new HttpError(404, "Not found");
+    await db.saveJob(job);
+    for (const k of await db.listKeys(`jobs/${id}/music/`)) if (!job.music || !k.startsWith(`jobs/${id}/music/${job.music.key}/`)) await db.remove(k);
+    return json({ music: job.music, beat: job.beat, drums: job.drums });
   }
   if (at === "POST jobs/:id/cancel") {
     const job = await db.getJob(id);

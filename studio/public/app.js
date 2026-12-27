@@ -1,5 +1,5 @@
 import { openBook } from "/book.js";
-import { engineSelect, filmForm, filmVoices, lengthOf, priceLine, shotFields, sizeSelect } from "/film.js";
+import { engineSelect, filmForm, filmVoices, lengthOf, musicBox, priceLine, shotFields, sizeSelect } from "/film.js";
 
 const main = document.getElementById("main"), toastBox = document.getElementById("toast");
 function h(tag, props = {}, ...kids) {
@@ -243,6 +243,7 @@ async function video(id) {
       steps,
       status.phase === "revising" && status.insert ? h("p", { class: "note", role: "status" }, `Writing a new ${noun}.`)
         : !working && h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, `Add a ${noun} at the end`), ask(`Add ${noun}`, isFilm ? "What should the new shot show?" : "What should the new step teach?", board.steps.length, true))),
+      isFilm && musicBox({ h, api, toast, job, working, refresh, save }),
       !working && h("div", { class: "bar" }, isFilm && [h("div", {}, h("label", { htmlFor: "eng" }, "Film model"), engine), h("div", {}, h("label", { htmlFor: "beat" }, "Beats per minute"), pulse), h("div", {}, h("label", { htmlFor: "drums" }, "Drums on rapid cuts"), drums)], h("div", {}, h("label", { htmlFor: "voice" }, "Voice"), voice), h("div", {}, h("label", { htmlFor: "res" }, "Picture"), res),
         busyButton("Make the video", async () => { await save(); await api("POST", `jobs/${id}/render`, { voice: voice.value, resolution: res.value, ...(isFilm && { engine: engine.value, beat: Number(pulse.value), drums: drums.value === "on" }) }); scrollTo(0, 0); await refresh(); }), isFilm && cost));
   }

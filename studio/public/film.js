@@ -1,8 +1,8 @@
 // The pages for film-style videos: the form, and the shot list.
-import { ENGINES, clipPrice, filmPrice, shotSeconds } from "/price.js";
+import { ENGINES, clipPrice, filmPrice, isFilmed, shotSeconds } from "/price.js";
 
 const money = (d) => d < 0.995 ? `${Math.ceil(d * 100 - 1e-6)}\u00a2` : `$${d.toFixed(2)}`;
-const KINDS = { film: "Film footage, made by AI", headlines: "Newspaper headlines, flashing", site: "Your website, scrolling", card: "Card with logo and words" };
+const KINDS = { film: "Film footage, made by AI", code: "Coding battle: editor and fight", headlines: "Newspaper headlines, flashing", site: "Your website, scrolling", card: "Card with logo and words" };
 const PACES = { normal: "One unbroken shot", rapid: "Rapid cuts, on a beat" };
 const LOOKS = { caption: "Bold caption at the top", neon: "Glowing sign in the middle", impact: "Slams in halfway" };
 
@@ -43,19 +43,79 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
     h(tag, { id: `s${i}-${key}`, value: s[key], disabled: working, oninput: (e) => { s[key] = props.type === "number" ? Number(e.target.value) : e.target.value; changed(); }, ...props }));
   const pick = (label, key, options, after) => h("div", {}, h("label", { htmlFor: `s${i}-${key}` }, label),
     h("select", { id: `s${i}-${key}`, disabled: working, onchange: (e) => { s[key] = e.target.value; after(); } }, Object.entries(options).map(([v, name]) => h("option", { value: v, selected: s[key] === v }, name))));
-  const kinds = job.links.length ? KINDS : { film: KINDS.film, headlines: KINDS.headlines, card: KINDS.card };
+  const kinds = job.links.length ? KINDS : { film: KINDS.film, code: KINDS.code, headlines: KINDS.headlines, card: KINDS.card };
   return [
     h("div", { class: "cols shot" }, pick("Picture", "kind", kinds, () => { if (s.kind === "site") s.link ||= job.links[0]; redraw(); }), box("Seconds", "seconds", { type: "number", min: 1, max: 10, step: 0.5 }),
       s.kind === "site" && pick("Page", "link", Object.fromEntries(job.links.map((l) => [l, l.replace(/^https:\/\/|\/$/g, "")])), changed),
       s.kind === "film" && pick("Editing", "pace", PACES, changed),
       s.kind === "film" && pick("Words appear as", "look", LOOKS, changed)),
     s.kind === "film" && h("div", { class: "shot" }, box("What the film shows", "show", { maxLength: 3000, rows: 4 }, "textarea")),
-    h("div", { class: "cols shot" }, box({ card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box(s.kind === "card" ? "Button or web address" : "Smaller second line", "sub", { type: "text", maxLength: 90 })),
+    s.kind === "code" && h("div", { class: "shot" }, box("Code that types itself", "code", { maxLength: 800, rows: 7, class: "mono", spellcheck: false }, "textarea")),
+    s.kind === "code" && h("div", { class: "shot" }, box("New footage for the fight (leave empty to reuse your rapid film shot for free)", "show", { maxLength: 3000, rows: 2 }, "textarea")),
+    h("div", { class: "cols shot" }, box({ code: "Button", card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box({ card: "Button or web address", code: "Result after the hit" }[s.kind] ?? "Smaller second line", "sub", { type: "text", maxLength: 90 })),
     h("div", { class: "shot" }, box("The narrator says", "say", { type: "text", maxLength: 400 })),
   ];
 }
 
 export const priceLine = (engine, res, shots) => {
-  const n = shots.filter((s) => s.kind === "film").length;
+  const n = shots.filter(isFilmed).length;
   return n ? `Up to ${money(filmPrice(engine, res, shots))} at fal for ${n} film ${n === 1 ? "shot" : "shots"}. Shots you haven't changed since the last time are free.` : "Free: there are no film shots.";
 };
+
+// Finds the speed of a song and where its beats fall, here in the browser: how
+// suddenly the sound gets louder, compared with itself one beat later.
+export async function findBeat(data) {
+  const ctx = new OfflineAudioContext(1, 1, 22050), audio = await ctx.decodeAudioData(data);
+  const x = audio.getChannelData(0), hop = 110, rate = audio.sampleRate / hop, n = Math.min(Math.floor(x.length / hop), Math.round(rate * 90));
+  const rise = new Float32Array(n);
+  // The whole sound, its sharp top end (hats) and its low end (kicks), each on its own.
+  const raw = new Float32Array(n); let was = [0, 0, 0], slow = 0;
+  for (let i = 0; i < n; i++) {
+    let e = 0, f = 0, g = 0;
+    for (let j = Math.max(1, i * hop); j < (i + 1) * hop; j++) { e += x[j] ** 2; f += 4 * (x[j] - x[j - 1]) ** 2; slow += 0.04 * (x[j] - slow); g += 2 * slow ** 2; }
+    const now = [e, f, g].map((v) => Math.log1p(1000 * v / hop));
+    raw[i] = i ? now.reduce((sum, v, k) => sum + Math.max(0, v - was[k]), 0) : 0; was = now;
+  }
+  const mean = raw.reduce((a, b) => a + b, 0) / n;
+  for (let i = 0; i < n; i++) rise[i] = 0.5 * raw[i] + 0.25 * ((raw[i - 1] ?? 0) + (raw[i + 1] ?? 0)) - mean;
+  const at = (lag) => { const k = Math.floor(lag), f = lag - k; let s = 0; for (let i = 0; i + k + 1 < n; i++) s += rise[i] * (rise[i + k] * (1 - f) + rise[i + k + 1] * f); return s / n; };
+  let best = { score: -Infinity, bpm: 120 };
+  for (let bpm = 80; bpm <= 170; bpm += 0.5) {
+    const lag = 60 * rate / bpm, score = (at(lag) + at(2 * lag) + 1.5 * at(4 * lag) + at(8 * lag) + 0.5 * at(lag / 2) + 0.5 * at(lag / 4)) * Math.exp(-0.5 * (Math.log2(bpm / 125) / 0.6) ** 2);
+    if (score > best.score) best = { score, bpm };
+  }
+  const bpm = Math.round(best.bpm), beat = 60 / bpm;
+  let phase = 0, top = -Infinity;
+  for (let p = 0; p < beat; p += 0.01) { let s = 0; for (let t = p; t * rate < n - 1; t += beat) s += rise[Math.round(t * rate)]; if (s > top) { top = s; phase = p; } }
+  return { bpm, phase, length: audio.duration };
+}
+
+export function musicBox({ h, api, toast, job, working, refresh, save }) {
+  const start = h("input", { type: "number", id: "mstart", min: 0, step: 0.1, value: 0, disabled: working });
+  const said = h("p", { class: "soft small", role: "status", style: "margin-top:8px" });
+  const file = h("input", { type: "file", id: "mfile", accept: "audio/*,.mp3,.m4a,.wav", disabled: working, onchange: async () => {
+    const f = file.files[0]; if (!f) return;
+    try {
+      if (f.size > 36e6) throw new Error("Music files can be up to 36 MB.");
+      said.textContent = "Listening for the beat"; await save();
+      const data = await f.arrayBuffer();
+      let found; try { found = await findBeat(data.slice(0)); } catch { throw new Error("That file couldn't be read as music. Try an MP3 or WAV."); }
+      // Begin exactly on a beat, so the first cut and the song line up.
+      const beat = 60 / found.bpm, from = found.phase + Math.max(0, Math.ceil((Number(start.value) - found.phase) / beat - 0.01)) * beat;
+      if (from > found.length - 2) throw new Error("The song is over before that point. Start it earlier.");
+      const key = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join(""), size = 3 * 1024 * 1024, pieces = Math.ceil(data.byteLength / size);
+      for (let n = 0; n < pieces; n++) {
+        said.textContent = `Uploading, ${Math.round(n / pieces * 100)}%`;
+        const r = await fetch(`/api/jobs/${job.id}/music/${key}/${n}`, { method: "PUT", body: data.slice(n * size, (n + 1) * size) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "The upload was interrupted. Please try again.");
+      }
+      await api("POST", `jobs/${job.id}/music/${key}`, { name: f.name, pieces, start: from, beat: found.bpm });
+      toast(`Music added at ${found.bpm} beats a minute.`); await refresh();
+    } catch (e) { said.textContent = ""; toast(e.message); } finally { file.value = ""; }
+  } });
+  return h("section", { class: "step" }, h("div"), h("div", {}, h("h2", {}, "Music"),
+    job.music ? h("div", { class: "row" }, h("p", {}, `${job.music.name}, from ${job.music.start.toFixed(1)} seconds in`),
+      !working && h("button", { type: "button", class: "plain danger", onclick: async () => { try { await save(); await api("DELETE", `jobs/${job.id}/music`); await refresh(); } catch (e) { toast(e.message); } } }, "Remove"))
+      : [h("p", { class: "soft" }, "It plays through the whole video, dips under voices, and sets the beat for the cuts. Only add music you're allowed to use in this video."),
+        h("div", { class: "cols shot" }, h("div", {}, h("label", { htmlFor: "mstart" }, "Start the song at (seconds)"), start), h("div", {}, h("label", { htmlFor: "mfile" }, "Audio file"), file)), said]));
+}
