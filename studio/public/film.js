@@ -50,6 +50,8 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
       s.kind === "site" && pick("Page", "link", Object.fromEntries(job.links.map((l) => [l, l.replace(/^https:\/\/|\/$/g, "")])), changed),
       isFilmed(s) && pick("Film model", "engine", { same: "Same as the video", ...Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.name.split(":")[0]])) }, changed),
       s.kind === "film" && pick("Editing", "pace", PACES, changed),
+      s.kind === "film" && box("Start this many seconds into the clip (0: automatic)", "from", { type: "number", min: 0, max: 9, step: "any" }),
+      s.kind === "film" && pick("Framing", "frame", { full: "The whole picture", top: "Closer, on the top part" }, changed),
       s.kind === "film" && job.music?.lead && pick("Ends with", "out", OUTS, changed),
       s.kind === "film" && pick("Words appear as", "look", LOOKS, changed)),
     s.kind === "film" && h("div", { class: "shot" }, box("What the film shows", "show", { maxLength: 3000, rows: 4 }, "textarea")),

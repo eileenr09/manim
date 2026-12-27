@@ -547,10 +547,14 @@ def shot(render, i, d):
         uses, at = played(render, i, d)
         # Another shot from the same clip carries on where the last one stopped, framed closer.
         at = min(at, max(0, seconds(clip) - t - 0.05)) if uses else min(1.2, max(0, seconds(clip) - t - 0.1)) if quick else 0
-        close = (1, 1.3, 1.15)[uses % 3]
+        close, high = (1, 1.3, 1.15)[uses % 3], 0.4
+        if s.get("from"):
+            at = min(float(s["from"]), max(0, seconds(clip) - t - 0.05))
+        if s.get("frame") == "top":
+            close, high = 1.55, 0.02
         inputs += ["-ss", at, "-i", clip]
         punch = "," + pulse(render, i, d, marks, w, h) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
-        graph.append(f"[0:v]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*0.4,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
+        graph.append(f"[0:v]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*{high},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
         if has_sound(clip):
             sound = 0
