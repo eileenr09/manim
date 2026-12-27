@@ -92,10 +92,10 @@ body{{padding:{h * (.07 if wide else .1):.0f}px {w * .07:.0f}px 0}}
 .s{{font-size:{f * .58:.0f}px;font-weight:600;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .3:.0f}px #000,0 0 {f * .15:.0f}px #000}}""")
 
 
-def arrive(look, t):
-    """How a layer of words moves in: (fade filter, overlay position, when it starts)."""
+def arrive(look, t, marks=None):
+    """How a layer of words moves in: (fade filter, overlay position). Given beats, words slam in on one."""
     if look == "impact":
-        at = round(t * 0.45, 2)
+        at = min(marks[1:-1] or [0], key=lambda x: abs(x - t * 0.5)) if marks else round(t * 0.45, 2)
         return f"fade=in:st={at}:d=0.08:alpha=1", f"x='if(lt(t,{at}+0.35),12*sin(90*t)*(1-(t-{at})/0.35),0)':y='-H*0.05*max(0,1-(t-{at})/0.12)'"
     if look == "neon":
         return "fade=in:st=0.25:d=0.35:alpha=1", "x=0:y=0"
@@ -135,7 +135,7 @@ def card(s, style, d, w, h):
             drawn = None  # the words are enough
     top = h * ((.12 if w > h else .24) + (0 if drawn else .1)) + (base * .26 + base * .07 if drawn else 0)
     back = draw("", d / "back.png", w, h, f"body{{{backdrop(style, w, h)}}}")
-    head = draw(f"<div>{html.escape(title)}</div>", d / "head.png", w, h, f"body{{padding:{top:.0f}px {w * .07:.0f}px 0}} div{{font-size:{f}px;font-weight:900;line-height:1.08;letter-spacing:-.02em;text-shadow:0 0 {f * .5:.0f}px {style['accent']}88}}")
+    head = draw(f"<div>{html.escape(title)}</div>", d / "head.png", w, h, f"body{{{f'padding:{top:.0f}px {w * .07:.0f}px 0' if drawn else f'display:grid;place-items:center;padding:0 {w * .07:.0f}px'}}} div{{font-size:{f}px;font-weight:900;line-height:1.08;letter-spacing:-.02em;text-shadow:0 0 {f * .5:.0f}px {style['accent']}88}}")
     layers = [(head, 0.35)]
     if drawn:
         layers.insert(0, (drawn, 0.05))
@@ -362,6 +362,43 @@ def rapid(own, marks):
     return cuts
 
 
+def zoomed(w, h, z, dx="0", dy="0"):
+    """Zoom about the exact middle. (A crop after a changing scale keeps its first
+    offsets, so it slides away from the middle.) Enlarged first, for smooth steps."""
+    return (f"scale={w * 2}:{h * 2}:flags=bicubic,zoompan=z='max(1,{z})':x='(iw-iw/zoom)/2+({dx})*iw/zoom':y='(ih-ih/zoom)/2+({dy})*ih/zoom':d=1:s={w}x{h}:fps={FPS},setsar=1")
+
+
+def pulse(render, i, d, marks, w, h, calm=False):
+    """Something happens on every beat of a held shot: the bar's first beat punches in
+    with a flash, the third shakes with a colour split, and the ones between jump to a
+    closer framing and back. `calm` is for screens that must stay readable."""
+    beat = 60 / (render.m.get("beat") or 120)
+    first = round(sum(timing(render, k, d.parent / f"step{k}")[0] for k in range(i)) / beat)
+    since, frame, kick, flash, shake, split = "it", "1", "0", [], "0", []
+    for k, at in enumerate(marks[:-1]):
+        place = (first + k) % 4
+        def then(new, old, at=at):
+            return f"if(gte(it,{at:.3f}),{new},{old})"
+        since = then(f"it-{at:.3f}", since)
+        kick = then("0.05" if calm else ("0.17", "0.1", "0.13", "0.1")[place], kick)
+        if not calm:
+            frame = then("1.2" if place % 2 and k else "1.03", frame)
+            shake = then("1" if place == 2 else "0", shake)
+        if place == 0 or not k:
+            flash.append(f"{0.08 if calm else 0.2}*exp(-13*max(0,t-{at:.3f}))*gte(t,{at:.3f})")
+        if place == 2 and not calm:
+            split.append(f"between(t,{at:.3f},{at + 0.1:.3f})")
+    z = f"({frame})*(1+({kick})*exp(-9*({since})))"
+    wave = f"({shake})*0.022*exp(-10*({since}))"
+    # The picture is a little larger than the frame while it shakes, so no edge shows.
+    graph = zoomed(w, h, z, f"{wave}*sin(75*it)", f"{wave}*cos(61*it)")
+    if flash:
+        graph += f",eq=brightness='{'+'.join(flash)}':eval=frame"
+    if split:
+        graph += f",format=gbrp,rgbashift=rh={w // 80}:bh=-{w // 80}:enable='{'+'.join(split)}'"
+    return graph
+
+
 # -- one shot ----------------------------------------------------------------
 def shot(render, i, d):
     render.progress("animation", i, "drawing")
@@ -371,6 +408,7 @@ def shot(render, i, d):
     voice = d / "beat0.wav"
     spoken = seconds(voice) if voice.is_file() else 0
     t, marks = timing(render, i, d)
+    hits = bool((m.get("music") or {}).get("lead")) and not spoken  # the song leads: mark every beat
     inputs, graph, sound, drums = [], [], None, None
 
     def still(p):
@@ -385,7 +423,7 @@ def shot(render, i, d):
         listing = d / "pages.txt"
         listing.write_text("".join(f"file '{p}'\nduration {page}\n" for p in order) + f"file '{order[-1]}'\nduration 1\n")
         inputs += ["-f", "concat", "-safe", "0", "-i", listing]
-        graph.append(f"[0:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},scale=w='trunc({w}*(1+0.1*t/{t})/2)*2':h=-2:eval=frame,crop={w}:{h},format=rgba[p0]")
+        graph.append(f"[0:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS,{pulse(render, i, d, marks, w, h, calm=True) if hits else zoomed(w, h, f'1+0.1*it/{t}')},format=rgba[p0]")
         picture = "p0"
         drums = beat(d / "beat.wav", t, marks[:-1], [k * page for k in range(n)])
     elif s["kind"] == "code":
@@ -408,7 +446,7 @@ def shot(render, i, d):
         inputs += ["-f", "concat", "-safe", "0", "-i", listing]
         full, low = still(health(m, d, cw, ch, "hp1.png", 67)), still(health(m, d, cw, ch, "hp2.png", 6))
         graph.append(f"[1:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t}[ed];[f0][ed]overlay={px}:{py}[f1];[f1][{full}:v]overlay={cx}:0:enable='lt(t,{hit})'[f2];[f2][{low}:v]overlay={cx}:0:enable='gte(t,{hit})',"
-                     f"eq=brightness='0.2*exp(-11*max(0,t-{hit}))*gte(t,{hit})':eval=frame,format=rgba[p0]")
+                     f"eq=brightness='0.2*exp(-11*max(0,t-{hit}))*gte(t,{hit})':eval=frame{',' + pulse(render, i, d, marks, w, h, calm=True) if hits else ''},format=rgba[p0]")
         picture = "p0"
         drums = beat(d / "beat.wav", t, [hit], keys)
         if s["clip"] and has_sound(fight):
@@ -419,7 +457,7 @@ def shot(render, i, d):
         for k, (clip, at, long, zoom) in enumerate(cuts):
             inputs += ["-ss", at, "-t", long + 0.2, "-i", clip]
             graph.append(f"[{k}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=duration={long},setpts=PTS-STARTPTS,"
-                         f"scale=w='trunc({w}*({zoom}+0.14*exp(-9*t))/2)*2':h=-2:eval=frame,crop={w}:{h},eq=brightness='0.22*exp(-16*t)':eval=frame,setsar=1[k{k}]")
+                         f"{zoomed(w, h, f'{zoom}+0.14*exp(-9*it)')},eq=brightness='0.22*exp(-16*t)':eval=frame,setsar=1[k{k}]")
         graph.append("".join(f"[k{k}]" for k in range(len(cuts))) + f"concat=n={len(cuts)}:v=1,format=rgba[p0]")
         picture = "p0"
         drums = beat(d / "beat.wav", t, marks[:-1])
@@ -435,7 +473,7 @@ def shot(render, i, d):
         at = min(at, max(0, seconds(clip) - t - 0.05)) if uses else min(1.2, max(0, seconds(clip) - t - 0.1)) if quick else 0
         close = (1, 1.3, 1.15)[uses % 3]
         inputs += ["-ss", at, "-i", clip]
-        punch = f",scale=w='trunc({w}*(1+0.12*exp(-9*t))/2)*2':h=-2:eval=frame,crop={w}:{h},setsar=1" if t < 1.3 else ""
+        punch = "," + pulse(render, i, d, marks, w, h) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
         graph.append(f"[0:v]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*0.4,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
         if has_sound(clip):
@@ -479,9 +517,12 @@ def shot(render, i, d):
             n = still(p)
             graph.append(f"[{n}:v]format=rgba,fade=in:st={at}:d=0.35:alpha=1[l{k}];[c{k}][l{k}]overlay=x=0:y='H*0.03*pow(max(0,1-max(0,t-{at})/0.5),3)':shortest=1[c{k + 1}]")
         picture = f"c{len(layers)}"
+        if hits:
+            graph.append(f"[{picture}]{pulse(render, i, d, marks, w, h, calm=True)}[cp]")
+            picture = "cp"
     elif s["kind"] not in ("headlines", "code") and (s["text"] or s["sub"]):
         n = still(words({**s, "look": "caption"} if s["kind"] == "site" else s, m, d / "words.png", w, h))
-        fade, where = arrive("caption" if s["kind"] == "site" else s["look"], t)
+        fade, where = arrive("caption" if s["kind"] == "site" else s["look"], t, marks if hits else None)
         graph.append(f"[{n}:v]format=rgba,{fade}[w];[{picture}][w]overlay={where}:shortest=1[pw]")
         picture = "pw"
     graph.append(f"[{picture}]trim=duration={t},format=yuv420p[v]")
@@ -492,7 +533,7 @@ def shot(render, i, d):
         graph.append(f"[{sound}:a]{tidy},apad,atrim=duration={t},afade=in:d=0.05,afade=out:st={t - 0.15:.2f}:d=0.15,volume={0.28 if spoken else 0.9}[a0]")
     else:
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={t}[a0]")
-    if drums and (m.get("drums", True) or s["kind"] == "code"):
+    if drums and (m.get("drums", True) or s["kind"] == "code") and not s.get("mute"):
         inputs += ["-i", drums]
         n = sum(x == "-i" for x in inputs) - 1
         graph[-1] = graph[-1].removesuffix("[a0]") + "[a9]"

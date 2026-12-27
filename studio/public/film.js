@@ -144,5 +144,5 @@ export function musicBox({ h, api, toast, job, working, refresh, save }) {
       : [h("p", { class: "soft" }, "It plays through the whole video, dips under voices, and sets the beat for the cuts. Only add music you're allowed to use in this video."),
         h("div", { class: "cols shot" }, h("div", {}, h("label", { htmlFor: "mstart" }, "Start the song at (seconds)"), start), h("div", {}, h("label", { htmlFor: "mfile" }, "Audio file"), file)),
         h("div", { class: "shot" }, h("label", { htmlFor: "mparts" }, "Or only these parts, joined together"), parts),
-        h("label", { class: "check shot" }, lead, "Let the song lead: full volume, with clip sounds low"), said]));
+        h("label", { class: "check shot" }, lead, "Let the song lead: full volume, clip sounds low, and an effect on every beat"), said]));
 }
