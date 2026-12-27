@@ -310,7 +310,9 @@ def score(render, final, chapters, work):
     else:
         graph.append(f"[1:a]atrim=start={m['start']},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[song]")
     even = "volume=0.6" if lead else "loudnorm=I=-15:TP=-1.5:LRA=11"  # a song that leads keeps its own ups and downs
-    graph.append(f"[song]{even},aresample=48000,asetnsamples=256,volume='({level})*({quiet})':eval=frame,apad,atrim=duration={t:.3f},afade=out:st={max(0, t - 0.8):.2f}:d=0.8[s]")
+    # A film that ends on footage loops: the song stays up so the first beat follows on.
+    tail = 0.03 if render.steps[-1]["kind"] == "film" and render.steps[-1].get("out") != "black" else 0.8
+    graph.append(f"[song]{even},aresample=48000,asetnsamples=256,volume='({level})*({quiet})':eval=frame,apad,atrim=duration={t:.3f},afade=out:st={max(0, t - tail):.2f}:d={tail}[s]")
     extra = ""
     for k, (x, big) in enumerate([(x, True) for x in booms] + [(x, False) for x in thuds]):
         # A made-up impact: a falling bass note under a crack of noise.
@@ -650,6 +652,8 @@ def shot(render, i, d):
     elif s["kind"] not in ("headlines", "code") and (s["text"] or s["sub"]):
         n = still(words({**s, "look": "caption"} if s["kind"] == "site" else s, m, d / "words.png", w, h))
         fade, where = arrive("caption" if s["kind"] == "site" else s["look"], t, marks if hits else None)
+        if i == 0 and s["look"] == "caption":
+            fade, where = "null", "x=0:y=0"  # readable from the very first frame
         graph.append(f"[{n}:v]format=rgba,{fade}[w];[{picture}][w]overlay={where}:shortest=1[pw]")
         picture = "pw"
     graph.append(f"[{picture}]trim=duration={t},format=yuv420p[v]")
