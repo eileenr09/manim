@@ -328,6 +328,8 @@ def health(style, d, w, h, name, foe):
 def score(render, final, chapters, work):
     """Lay the uploaded song under the whole video. It is loudest where nobody talks."""
     m, song = render.m["music"], work / "song"
+    if m.get("silent"):  # it only sets the timing
+        return
     with song.open("wb") as f:
         for n in range(m["pieces"]):
             f.write(render.studio.call("GET", f"music/{n}"))
@@ -388,12 +390,14 @@ TONE = {  # how each part sounds: the rival is lowered and stands in a big room
     "real": ("highpass=f=95,equalizer=f=250:t=q:w=1:g=1.5,equalizer=f=3000:t=q:w=1.4:g=1.5,lowpass=f=12500", "aecho=0.95:0.4:17|29:0.11|0.07"),
     "real2": ("highpass=f=95,equalizer=f=250:t=q:w=1:g=1.5,equalizer=f=3000:t=q:w=1.4:g=1.5,lowpass=f=12500", "aecho=0.95:0.4:17|29:0.11|0.07"),
     "real3": ("highpass=f=110,equalizer=f=300:t=q:w=1:g=2,equalizer=f=2600:t=q:w=1.2:g=2,lowpass=f=9500", "aecho=0.95:0.45:15|27|41:0.14|0.1|0.05"),
+    # Lowered and doubled, the way a hidden witness is disguised.
+    "anon": ("asetrate=48000*0.7,aresample=48000,atempo=1.42857,chorus=0.75:0.9:23|37:0.32|0.24:0.35|0.5:1.3|0.8,equalizer=f=130:t=q:w=1:g=3,equalizer=f=2400:t=q:w=1.2:g=4,highpass=f=70,lowpass=f=7500", "aecho=0.95:0.4:21:0.08"),
     "crew": ("highpass=f=130", "aecho=0.9:0.6:70:0.2"),
     "hero": ("highpass=f=90", "aecho=0.9:0.5:55:0.12"),
 }
 
 
-WHOLE = ("real", "real2", "real3")
+WHOLE = ("real", "real2", "real3", "anon")
 
 
 def story(render, final, work):
