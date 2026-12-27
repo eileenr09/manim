@@ -91,9 +91,9 @@ body{{display:grid;place-items:center;padding:0 {w * .07:.0f}px {h * .06:.0f}px}
     if s["look"] == "serif":
         parts, plain = groups(s["text"]), bare(s["text"])
         f = round(min(base * 0.15, base * 0.84 / (max(len(x) for x in plain.split()) * 0.43)))
-        where = "place-content:center" if s.get("place") == "middle" else f"padding-top:{h * .17:.0f}px;align-content:start"
+        where = "place-content:center" if s.get("place") == "middle" else f"padding-top:{h * .125:.0f}px;align-content:start"
         return [(on, draw("<div>" + " ".join(f"<span{'' if k == n else ' class=x'}>{serif(x)}</span>" for k, (_, x) in enumerate(parts)) + "</div>", Path(out).with_stem(f"{Path(out).stem}{n}"), w, h,
-                f"{SERIF} body{{display:grid;justify-items:center;padding-inline:{w * .08:.0f}px;{where}}} .x{{visibility:hidden}} div{{font:400 {f}px/.98 Instrument,serif;letter-spacing:-.015em;text-shadow:0 0 {f * .3:.0f}px #0007,0 1px 3px #0006}}"))
+                f"{SERIF} body{{display:grid;justify-items:center;padding-inline:{w * .08:.0f}px;{where}}} .x{{visibility:hidden}} div{{font:400 {f}px/.98 Instrument,serif;letter-spacing:-.015em;text-shadow:0 0 {f * .1:.0f}px #000a,0 0 {f * .35:.0f}px #000b,0 2px 5px #0009}}"))
                 for n, (on, _) in enumerate(parts)]
     parts, big = groups(s["text"]), s["look"] == "impact"
     f = size_for(bare(s["text"]), base * (0.86 if big else 0.96), 0.24 if big else 0.087, 0.07 if big else 0.034)
@@ -387,12 +387,13 @@ TONE = {  # how each part sounds: the rival is lowered and stands in a big room
     # As if recorded on a phone in a small room, not in a booth.
     "real": ("highpass=f=95,equalizer=f=250:t=q:w=1:g=1.5,equalizer=f=3000:t=q:w=1.4:g=1.5,lowpass=f=12500", "aecho=0.95:0.4:17|29:0.11|0.07"),
     "real2": ("highpass=f=95,equalizer=f=250:t=q:w=1:g=1.5,equalizer=f=3000:t=q:w=1.4:g=1.5,lowpass=f=12500", "aecho=0.95:0.4:17|29:0.11|0.07"),
+    "real3": ("highpass=f=110,equalizer=f=300:t=q:w=1:g=2,equalizer=f=2600:t=q:w=1.2:g=2,lowpass=f=9500", "aecho=0.95:0.45:15|27|41:0.14|0.1|0.05"),
     "crew": ("highpass=f=130", "aecho=0.9:0.6:70:0.2"),
     "hero": ("highpass=f=90", "aecho=0.9:0.5:55:0.12"),
 }
 
 
-WHOLE = ("real", "real2")
+WHOLE = ("real", "real2", "real3")
 
 
 def story(render, final, work):

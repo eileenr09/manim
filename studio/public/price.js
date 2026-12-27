@@ -43,6 +43,7 @@ export const CAST = {
   // These two say a whole script in one take, which sounds far more like a person than line by line.
   real: { name: "A real-sounding woman, calm", voice: "Sarah", how: "[casual, conversational] ", whole: true },
   real2: { name: "A real-sounding woman, livelier", voice: "Aria", how: "[casual, conversational] ", whole: true },
+  real3: { name: "A real-sounding woman, loose and unpolished", voice: "Laura", how: "[talking casually to a friend on her phone, a little nervous] ", whole: true, loose: true },
   crew: { name: "Someone shouting", voice: "Callum", how: "[shouting angrily] " },
 };
 export const linesOf = (shots) => [...new Map(shots.filter((s) => s.line?.trim()).map((s) => { const who = CAST[s.who] ? s.who : "hero"; return [`${who}|${s.line.trim()}`, { who, text: s.line.trim() }]; })).values()];

@@ -128,7 +128,7 @@ function reason(text) {
   return (typeof d === "string" ? d : JSON.stringify(d?.msg ?? d?.message ?? "no reason given")).slice(0, 300) || "no reason given";
 }
 // A spoken line, performed by ElevenLabs at fal.ai.
-export const lineRequest = ({ who, text }) => CAST[who].whole ? ({ model: "elevenlabs/tts/eleven-v4", input: { text: CAST[who].how + text, voice: CAST[who].voice, stability: 0.4, timestamps: true, output_format: "mp3_44100_192" } }) : ({ model: "elevenlabs/tts/eleven-v4", input: { text: CAST[who].how + text, voice: CAST[who].voice, stability: 0.35, output_format: "mp3_44100_128" } });
+export const lineRequest = ({ who, text }) => CAST[who].whole ? ({ model: "elevenlabs/tts/eleven-v4", input: { text: CAST[who].how + text, voice: CAST[who].voice, stability: CAST[who].loose ? 0.15 : 0.4, timestamps: true, output_format: "mp3_44100_192" } }) : ({ model: "elevenlabs/tts/eleven-v4", input: { text: CAST[who].how + text, voice: CAST[who].voice, stability: 0.35, output_format: "mp3_44100_128" } });
 export async function submitClip({ model, input }) {
   const r = await fal(`${base()}/${model}`, { method: "POST", body: JSON.stringify(input) });
   return { status: r.status_url, result: r.response_url };
