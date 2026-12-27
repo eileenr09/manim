@@ -42,7 +42,7 @@ jobs:
         if: inputs.kind == 'film'
         run: |
           sudo apt-get -o Acquire::Retries=5 update -qq
-          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends ffmpeg fonts-inter fonts-dejavu fonts-noto-cjk fonts-noto-color-emoji
+          sudo apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends ffmpeg fonts-inter fonts-dejavu fonts-liberation fonts-noto-cjk fonts-noto-color-emoji
           sudo mkdir -p /opt/studio/voice && sudo chown -R "$USER" /opt/studio
 
       - name: Install LaTeX, FFmpeg and graphics libraries

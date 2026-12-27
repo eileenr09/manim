@@ -1,16 +1,17 @@
 // A short lesson and a short film used by the rehearsal.
-const base = { sub: "", look: "caption", say: "", link: "", show: "" };
+const base = { pace: "normal", sub: "", look: "caption", say: "", link: "", show: "" };
 export const film = {
   title: "Level up your code", summary: "A tired programmer presses Enter, and the code fights back.",
   background: "#0b1220", accent: "#2fe0d0", accent2: "#a45cff",
   steps: [
+    { ...base, title: "The headlines", kind: "headlines", seconds: 2, text: "Born to Win" },
     { ...base, title: "The hook", kind: "film", seconds: 3, text: "POV: your code just landed a hit", show: "A tired young programmer in a dark hoodie presses a key, and teal light bursts from the keyboard across his astonished face." },
-    { ...base, title: "The fight", kind: "film", seconds: 4, text: "K.O.", sub: "All tests passed", look: "impact", show: "Two armoured robots, one green and one red, fight in a dark arena as streams of teal light strike the red one." },
+    { ...base, title: "The fight", kind: "film", pace: "rapid", seconds: 4, text: "K.O.", sub: "All tests passed", look: "impact", show: "Two armoured robots, one green and one red, fight in a dark arena as streams of teal light strike the red one." },
     { ...base, title: "The site", kind: "site", seconds: 3, text: "Real coding battles", link: "https://demo.example/" },
     { ...base, title: "End card", kind: "card", seconds: 3, text: "Level up your code", sub: "demo.example" },
   ],
 };
-export const shot = { ...film.steps[0], title: "A new hook", text: "One bug left", look: "neon" };
+export const shot = { ...film.steps[1], title: "A new hook", text: "One bug left", look: "neon" };
 export const demoPage = `<!doctype html><title>Demo &amp; Co</title><meta name="description" content="Coding battles"><meta name="theme-color" content="#2fe0d0"><h1>Coding battles</h1><p>Fight with code.</p><script>ignored()</script>`;
 
 export const board = {

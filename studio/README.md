@@ -13,6 +13,8 @@ A Netlify website that makes two kinds of video:
    A GitHub Actions job then adds the words, real screenshots of your pages, the end card and the voice.
 
 Video models garble lettering, so words, logos and web pages are never left to them: `renderer/film.py` draws those.
+For a hype edit, "headlines" shots flash invented newspaper clippings, and film shots can be chopped into rapid cuts on a
+beat. Both are made in the render job, so they add nothing to the fal bill.
 A shot that the model refuses becomes a card. Clips are kept, so unchanged shots aren't paid for again.
 
 ## Lessons

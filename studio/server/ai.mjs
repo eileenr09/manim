@@ -123,7 +123,7 @@ export async function writeFilm(job, pages) {
   const small = await smallPlan();
   const film = cleanFilm(await ask({
     best: true, maxTokens: small ? 3500 : 12000, schema: FILM, system: FILM_DIRECTOR,
-    user: `${pagesText(pages, small ? 4000 : 40000)}\n\n<request>\n${job.prompt}\n</request>\n\nPlan a video of ${job.seconds} seconds in total, ${job.shape === "16:9" ? "widescreen (16:9)" : "vertical (9:16)"}, in ${Math.max(2, Math.round(job.seconds / 5))} to ${Math.max(3, Math.round(job.seconds / 3.5))} shots. ${job.voice === "none" ? 'There is no narrator: leave every "say" empty.' : "A narrator speaks over it."} ${job.links.length ? `The links are: ${job.links.join(" ")}` : 'There are no links, so no "site" shots.'}`,
+    user: `${pagesText(pages, small ? 4000 : 40000)}\n\n<request>\n${job.prompt}\n</request>\n\nPlan a video of ${job.seconds} seconds in total, ${job.shape === "16:9" ? "widescreen (16:9)" : "vertical (9:16)"}, in ${Math.max(2, Math.round(job.seconds / 5))} to ${Math.max(3, Math.round(job.seconds / 3.5))} shots unless the request says how many. ${job.voice === "none" ? 'There is no narrator: leave every "say" empty.' : "A narrator speaks over it."} ${job.links.length ? `The links are: ${job.links.join(" ")}` : 'There are no links, so no "site" shots.'}`,
   }), job.links);
   if (!film.steps.length) throw new Error("No shots came back. Please try again.");
   return { ...film, logo: pages.find((p) => p.logo)?.logo ?? null };

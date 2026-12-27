@@ -6,12 +6,17 @@ logo and web page is drawn here by Chrome and laid over the picture by FFmpeg.
 
 from __future__ import annotations
 
+import array
 import html
+import math
 import os
+import random
 import shutil
 import subprocess
 import tempfile
+import threading
 import urllib.request
+import wave
 from pathlib import Path
 
 FPS = 30
@@ -148,6 +153,102 @@ def capture(link, d, w, h):
     return chrome(link, d / "page.png", cw, ch, scale=2, wait=9000)
 
 
+# -- rapid edits -------------------------------------------------------------
+CUT = 0.5  # seconds between cuts, which is also the beat (120 a minute)
+PAPERS = ["THE MORNING LANTERN", "EVENING COPPERPLATE", "THE HARBOUR ROOSTER", "NORTHERN TEAPOT", "THE WEEKLY UMBRELLA", "THE LATE EDITION, LATER",
+          "THE QUIET TRUMPET", "OLD TOWN SEMAPHORE", "THE BRASS BUTTON", "THE SECOND OPINION"]
+LINES = ["The meeting ended when the biscuits did.", "Nobody could say who had moved the ladder.", "A second kettle was brought in as a precaution.",
+         "The committee agreed to agree at a later date.", "Several umbrellas remain unaccounted for.", "The crowd went home, then came back for its hats.",
+         "Experts looked at the chart and nodded for some time.", "The clock was right, though not on purpose.", "A spokesperson pointed at a different spokesperson.",
+         "The band played on, mostly in the same key.", "Everyone had seen it and nobody was looking.", "The report was short, and so was its author.",
+         "Traffic was light, except where there were cars.", "The goose declined to comment.", "It was the third such Tuesday this week."]
+BEFORE = ["The whole street called it", "They said it was", "Witnesses describe a", "It all comes down to", "Nobody expected", "The word on everyone's lips:", "Again and again,", "There it was in print:"]
+AFTER = ["and the room went quiet", "before anyone sat down", "says a man with a ladder", "for the second time today", "as the lights came up", "and nobody argued", "in letters this tall", "until the very end"]
+
+
+def clippings(phrase, d, w, h, count):
+    """Invented newspaper cuttings. The phrase is in the same place on each one."""
+    rnd, per, out = random.Random(phrase), 5, []
+    f = round(min(h * 0.05, w * 0.74 / (max(6, len(phrase)) * 0.52)))
+    mark = html.escape(phrase)
+    for sheet in range(math.ceil(count / per)):
+        pages = []
+        for _ in range(per):
+            face = rnd.choice(["'Liberation Serif',serif", "Georgia,'DejaVu Serif',serif", "'Liberation Serif',serif"])
+            small, tint = f * rnd.uniform(0.36, 0.85), rnd.choice(["#f4f2ec", "#f1efe8", "#f5f4f1", "#f0eee2"])
+            text = lambda n: " ".join(rnd.choice(LINES) for _ in range(n))  # noqa: E731
+            style = f"font-weight:{rnd.choice([400, 700, 700])};font-style:{rnd.choice(['normal', 'normal', 'italic'])}"
+            left, wide = rnd.uniform(-0.25, 0.08) * w, rnd.uniform(0.95, 1.4) * w
+            gap = f * rnd.uniform(1.1, 2.6)
+            pages.append(f"""<section style="background:radial-gradient(circle at 50% 50%,{tint} 45%,#cfccc2);font-family:{face}">
+<p style="left:{left:.0f}px;width:{wide:.0f}px;bottom:{h / 2 + gap + f * 2.6:.0f}px;font-size:{small:.0f}px">{text(24)}</p>
+<b style="bottom:{h / 2 + gap + f * 0.9:.0f}px;font-size:{f * .42:.0f}px">{rnd.choice(PAPERS)}</b><hr style="bottom:{h / 2 + gap:.0f}px;height:{rnd.choice([2, 2, 5])}px">
+<div style="font-size:{f}px;{style}"><mark>{mark}<i style="right:100%;padding-right:.25em">{rnd.choice(BEFORE)}</i><i style="left:100%;padding-left:.25em">{rnd.choice(AFTER)}</i></mark></div>
+<p style="left:{left:.0f}px;width:{wide:.0f}px;top:{h / 2 + gap:.0f}px;font-size:{small:.0f}px">{text(24)}</p></section>""")
+        png = draw("".join(pages), d / f"sheet{sheet}.png", w, h * per, f"""body{{text-align:left;color:#1b1a18;text-wrap:wrap}} section{{position:relative;width:{w}px;height:{h}px;overflow:hidden}}
+p{{position:absolute;line-height:1.55;color:#4b4944}} b{{position:absolute;left:0;width:100%;text-align:center;letter-spacing:.04em;font-family:Inter,sans-serif;color:#33312d}}
+hr{{position:absolute;left:0;width:100%;border:0;background:#55524b}} div{{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);white-space:nowrap;line-height:1.2}}
+mark{{position:relative;background:#f7e84a;color:#141310;padding:.04em .12em;border-radius:.08em}} i{{position:absolute;top:.04em;font-style:inherit}}""")
+        for n in range(per):
+            page = d / f"page{len(out)}.png"
+            run(["ffmpeg", "-v", "error", "-y", "-i", png, "-vf", f"crop={w}:{h}:0:{n * h}", page])
+            out.append(page)
+    return out[:count]
+
+
+def beat(path, t, hits, clicks=()):
+    """A drum on every cut and a tick on every page, so an edit has a pulse without a song."""
+    rate, rnd = 48000, random.Random(7)
+    out = array.array("f", bytes(4 * round(t * rate)))
+    def add(at, length, make):
+        start = round(at * rate)
+        for i in range(min(round(length * rate), len(out) - start)):
+            out[start + i] += make(i / rate)
+    for n, at in enumerate(hits):
+        loud = 0.62 if n % 2 == 0 else 0.42
+        add(at, 0.3, lambda x, a=loud: a * math.exp(-13 * x) * math.sin(2 * math.pi * (48 * x + 5 * (1 - math.exp(-28 * x)))))
+    for at in clicks:
+        add(at, 0.02, lambda x: 0.13 * math.exp(-260 * x) * rnd.uniform(-1, 1))
+    with wave.open(str(path), "wb") as f:
+        f.setparams((1, 2, rate, 0, "NONE", ""))
+        f.writeframes(array.array("h", (round(32000 * max(-1, min(1, v))) for v in out)).tobytes())
+    return path
+
+
+_fetching = threading.Lock()
+
+
+def fetch(render, clip, d):
+    """One clip from the website. Rapid shots share clips, so each is fetched once."""
+    path = d.parent / f"clip-{clip['key']}.mp4"
+    with _fetching:
+        if not path.is_file():
+            part = path.with_suffix(".part")
+            with part.open("wb") as f:
+                for n in range(clip["pieces"]):
+                    f.write(render.studio.call("GET", f"clip/{clip['key']}/{n}"))
+            part.rename(path)
+    return path
+
+
+def rapid(own, earlier, t, seed):
+    """The list of cuts: (clip, where it starts, how long, zoom)."""
+    rnd, n, cuts, seen = random.Random(seed), math.ceil(t / CUT - 0.01), [], 0
+    mine = [k for k in range(n) if not (earlier and k % 3 == 1)]
+    room = max(0, seconds(own) - CUT - 0.1)
+    for k in range(n):
+        long = min(CUT, t - k * CUT)
+        if k in mine:
+            # Forward through the clip, so that the action still builds and lands.
+            clip, at = own, room * seen / max(1, len(mine) - 1)
+            seen += 1
+        else:
+            clip = rnd.choice(earlier)
+            at = rnd.uniform(0.2, 1) * max(0, seconds(clip) - CUT - 0.1)
+        cuts.append((clip, round(at, 3), round(long, 3), (1.0, 1.22, 1.08, 1.3)[k % 4]))
+    return cuts
+
+
 # -- one shot ----------------------------------------------------------------
 def shot(render, i, d):
     render.progress("animation", i, "drawing")
@@ -157,18 +258,38 @@ def shot(render, i, d):
     voice = d / "beat0.wav"
     spoken = seconds(voice) if voice.is_file() else 0
     t = round(max(float(s["seconds"]), spoken + 0.45), 2)
-    inputs, graph, sound = [], [], None
+    inputs, graph, sound, drums = [], [], None, None
 
     def still(p):
         inputs.extend(["-loop", "1", "-framerate", FPS, "-t", t, "-i", p])
         return sum(x == "-i" for x in inputs) - 1
 
     picture = None
-    if s["kind"] == "film" and s["clip"]:
-        clip = d / "clip.mp4"
-        with clip.open("wb") as f:
-            for n in range(s["clip"]["pieces"]):
-                f.write(render.studio.call("GET", f"clip/{s['clip']['key']}/{n}"))
+    if s["kind"] == "headlines":
+        pages, page = clippings(s["text"], d, w, h, 20), 0.1
+        n = max(1, round(t / page) - 4)  # the last page stays for a moment
+        order = [pages[(k * 7) % len(pages)] for k in range(n)]
+        listing = d / "pages.txt"
+        listing.write_text("".join(f"file '{p}'\nduration {page}\n" for p in order) + f"file '{order[-1]}'\nduration 1\n")
+        inputs += ["-f", "concat", "-safe", "0", "-i", listing]
+        graph.append(f"[0:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},scale=w='trunc({w}*(1+0.1*t/{t})/2)*2':h=-2:eval=frame,crop={w}:{h},format=rgba[p0]")
+        picture = "p0"
+        drums = beat(d / "beat.wav", t, [k * CUT for k in range(math.ceil(t / CUT - 0.01))], [k * page for k in range(n)])
+    elif s["kind"] == "film" and s["clip"] and s.get("pace") == "rapid":
+        own = fetch(render, s["clip"], d)
+        cuts = rapid(own, [fetch(render, x["clip"], d) for x in render.steps[:i] if x["clip"]], t, i)
+        for k, (clip, at, long, zoom) in enumerate(cuts):
+            inputs += ["-ss", at, "-t", long + 0.2, "-i", clip]
+            graph.append(f"[{k}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=duration={long},setpts=PTS-STARTPTS,"
+                         f"scale=w='trunc({w}*({zoom}+0.14*exp(-9*t))/2)*2':h=-2:eval=frame,crop={w}:{h},eq=brightness='0.22*exp(-16*t)':eval=frame,setsar=1[k{k}]")
+        graph.append("".join(f"[k{k}]" for k in range(len(cuts))) + f"concat=n={len(cuts)}:v=1,format=rgba[p0]")
+        picture = "p0"
+        drums = beat(d / "beat.wav", t, [k * CUT for k in range(len(cuts))])
+        if has_sound(own):  # the clip's sound runs on underneath: chopping it up only crackles
+            inputs += ["-i", own]
+            sound = len(cuts)
+    elif s["kind"] == "film" and s["clip"]:
+        clip = fetch(render, s["clip"], d)
         inputs += ["-i", clip]
         graph.append(f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS,format=rgba[p0]")
         picture = "p0"
@@ -213,7 +334,7 @@ def shot(render, i, d):
             n = still(p)
             graph.append(f"[{n}:v]format=rgba,fade=in:st={at}:d=0.35:alpha=1[l{k}];[c{k}][l{k}]overlay=x=0:y='H*0.03*pow(max(0,1-max(0,t-{at})/0.5),3)':shortest=1[c{k + 1}]")
         picture = f"c{len(layers)}"
-    elif s["text"] or s["sub"]:
+    elif s["kind"] != "headlines" and (s["text"] or s["sub"]):
         n = still(words({**s, "look": "caption"} if s["kind"] == "site" else s, m, d / "words.png", w, h))
         fade, where = arrive("caption" if s["kind"] == "site" else s["look"], t)
         graph.append(f"[{n}:v]format=rgba,{fade}[w];[{picture}][w]overlay={where}:shortest=1[pw]")
@@ -223,9 +344,14 @@ def shot(render, i, d):
     # Sound: the clip's own, turned down while the narrator speaks.
     tidy = "aresample=48000,aformat=channel_layouts=stereo"
     if sound is not None:
-        graph.append(f"[0:a]{tidy},apad,atrim=duration={t},afade=in:d=0.05,afade=out:st={t - 0.15:.2f}:d=0.15,volume={0.28 if spoken else 0.9}[a0]")
+        graph.append(f"[{sound}:a]{tidy},apad,atrim=duration={t},afade=in:d=0.05,afade=out:st={t - 0.15:.2f}:d=0.15,volume={0.28 if spoken else 0.9}[a0]")
     else:
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={t}[a0]")
+    if drums:
+        inputs += ["-i", drums]
+        n = sum(x == "-i" for x in inputs) - 1
+        graph[-1] = graph[-1].removesuffix("[a0]") + "[a9]"
+        graph.append(f"[{n}:a]{tidy},volume={0.4 if spoken else 1},apad,atrim=duration={t}[b0];[a9][b0]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95[a0]")
     if spoken:
         inputs += ["-i", voice]
         n = sum(x == "-i" for x in inputs) - 1

@@ -2,7 +2,8 @@
 import { ENGINES, clipPrice, filmPrice, shotSeconds } from "/price.js";
 
 const money = (d) => d < 0.995 ? `${Math.ceil(d * 100 - 1e-6)}\u00a2` : `$${d.toFixed(2)}`;
-const KINDS = { film: "Film footage, made by AI", site: "Your website, scrolling", card: "Card with logo and words" };
+const KINDS = { film: "Film footage, made by AI", headlines: "Newspaper headlines, flashing", site: "Your website, scrolling", card: "Card with logo and words" };
+const PACES = { normal: "One unbroken shot", rapid: "Rapid cuts, on a beat" };
 const LOOKS = { caption: "Bold caption at the top", neon: "Glowing sign in the middle", impact: "Slams in halfway" };
 
 export const lengthOf = (shots) => shots.reduce((n, s) => n + shotSeconds(s), 0);
@@ -42,13 +43,14 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
     h(tag, { id: `s${i}-${key}`, value: s[key], disabled: working, oninput: (e) => { s[key] = props.type === "number" ? Number(e.target.value) : e.target.value; changed(); }, ...props }));
   const pick = (label, key, options, after) => h("div", {}, h("label", { htmlFor: `s${i}-${key}` }, label),
     h("select", { id: `s${i}-${key}`, disabled: working, onchange: (e) => { s[key] = e.target.value; after(); } }, Object.entries(options).map(([v, name]) => h("option", { value: v, selected: s[key] === v }, name))));
-  const kinds = job.links.length ? KINDS : { film: KINDS.film, card: KINDS.card };
+  const kinds = job.links.length ? KINDS : { film: KINDS.film, headlines: KINDS.headlines, card: KINDS.card };
   return [
-    h("div", { class: "cols shot" }, pick("Picture", "kind", kinds, () => { if (s.kind === "site") s.link ||= job.links[0]; redraw(); }), box("Seconds", "seconds", { type: "number", min: 2, max: 10, step: 0.5 }),
+    h("div", { class: "cols shot" }, pick("Picture", "kind", kinds, () => { if (s.kind === "site") s.link ||= job.links[0]; redraw(); }), box("Seconds", "seconds", { type: "number", min: 1, max: 10, step: 0.5 }),
       s.kind === "site" && pick("Page", "link", Object.fromEntries(job.links.map((l) => [l, l.replace(/^https:\/\/|\/$/g, "")])), changed),
+      s.kind === "film" && pick("Editing", "pace", PACES, changed),
       s.kind === "film" && pick("Words appear as", "look", LOOKS, changed)),
     s.kind === "film" && h("div", { class: "shot" }, box("What the film shows", "show", { maxLength: 3000, rows: 4 }, "textarea")),
-    h("div", { class: "cols shot" }, box(s.kind === "card" ? "Headline" : "Words on screen", "text", { type: "text", maxLength: 90 }), box(s.kind === "card" ? "Button or web address" : "Smaller second line", "sub", { type: "text", maxLength: 90 })),
+    h("div", { class: "cols shot" }, box({ card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box(s.kind === "card" ? "Button or web address" : "Smaller second line", "sub", { type: "text", maxLength: 90 })),
     h("div", { class: "shot" }, box("The narrator says", "say", { type: "text", maxLength: 400 })),
   ];
 }
