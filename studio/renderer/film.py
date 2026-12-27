@@ -661,7 +661,15 @@ def shot(render, i, d):
             close, high = 1.55, 0.02
         inputs += ["-ss", at, "-i", clip]
         punch = "," + pulse(render, i, d, marks, w, h, calm=bool(s.get("own")) or bool(i and render.steps[i - 1].get("out") == "flash")) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
-        graph.append(f"[0:v]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*{high},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
+        seen = "0:v"
+        if s.get("blur"):  # a soft oval over the face, fixed to the footage so every zoom keeps it covered
+            b = s["blur"]
+            n = still(draw("<div></div>", d / "oval.png", w, h, f"div{{position:absolute;left:{(b['x'] - b['r'] * h / w * .8) * w:.0f}px;top:{(b['y'] - b['r']) * h:.0f}px;width:{b['r'] * h * 1.6:.0f}px;height:{b['r'] * h * 2:.0f}px;"
+                           "background:radial-gradient(closest-side,#fff 72%,#fff0)}}"))
+            graph.append(f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,fps={FPS},split[f0][f1];[f1]gblur=sigma={w * .045:.0f}:steps=3[f2];"
+                         f"[{n}:v]format=rgba,alphaextract[f3];[f2][f3]alphamerge[f4];[f0][f4]overlay=shortest=1,format=yuv420p[f5]")
+            seen = "f5"
+        graph.append(f"[{seen}]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*{high},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
         if has_sound(clip):
             sound = 0

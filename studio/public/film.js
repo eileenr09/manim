@@ -43,7 +43,7 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
   const box = (label, key, props = {}, tag = "input") => h("div", {}, h("label", { htmlFor: `s${i}-${key}` }, label),
     h(tag, { id: `s${i}-${key}`, value: s[key], disabled: working, oninput: (e) => { s[key] = props.type === "number" ? Number(e.target.value) : e.target.value; changed(); }, ...props }));
   const pick = (label, key, options, after) => h("div", {}, h("label", { htmlFor: `s${i}-${key}` }, label),
-    h("select", { id: `s${i}-${key}`, disabled: working, onchange: (e) => { s[key] = e.target.value; after(); } }, Object.entries(options).map(([v, name]) => h("option", { value: v, selected: s[key] === v }, name))));
+    h("select", { id: `s${i}-${key}`, disabled: working, onchange: (e) => { s[key] = e.target.value; after(); } }, Object.entries(options).map(([v, name]) => h("option", { value: v, selected: s[key] === v || v === "face" && !!s[key]?.r }, name))));
   const kinds = job.links.length ? KINDS : { film: KINDS.film, code: KINDS.code, headlines: KINDS.headlines, card: KINDS.card };
   return [
     h("div", { class: "cols shot" }, pick("Picture", "kind", kinds, () => { if (s.kind === "site") s.link ||= job.links[0]; redraw(); }), box("Seconds", "seconds", { type: "number", min: 0.3, max: 10, step: "any" }),
@@ -51,6 +51,7 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
       isFilmed(s) && !s.own && pick("Film model", "engine", { same: "Same as the video", ...Object.fromEntries(Object.entries(ENGINES).map(([k, e]) => [k, e.name.split(":")[0]])) }, changed),
       s.kind === "film" && pick("Editing", "pace", PACES, changed),
       s.kind === "film" && box("Start this many seconds into the clip (0: automatic)", "from", { type: "number", min: 0, max: 9, step: "any" }),
+      s.kind === "film" && pick("Face", "blur", { "": "As filmed", face: "Blurred out" }, changed),
       s.kind === "film" && pick("Framing", "frame", { full: "The whole picture", top: "Closer, on the top part" }, changed),
       s.kind === "film" && job.music?.lead && pick("Ends with", "out", OUTS, changed),
       s.kind === "film" && pick("Words appear as", "look", LOOKS, changed)),

@@ -69,7 +69,7 @@ export function cleanShot(s, links) {
     show: cut(s?.show, 3000), text: cut(s?.text, 90) || (kind === "headlines" ? cut(s?.title, 40) || "Breaking" : kind === "code" ? "Run tests & attack" : ""), sub: cut(s?.sub, 90), look: LOOKS.includes(s?.look) ? s.look : "caption",
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
     out: ["whip", "negative", "black", "flash"].includes(s?.out) ? s.out : "cut", // how the shot ends when the song leads
-    from: Math.max(0, Math.min(9, Number(s?.from) || 0)), frame: s?.frame === "top" ? "top" : "full", // seconds into the clip, and which part of the picture
+    from: Math.max(0, Math.min(9, Number(s?.from) || 0)), frame: s?.frame === "top" ? "top" : "full", blur: hidden(s?.blur), // seconds into the clip, and which part of the picture
     cap: kind === "code" ? cut(s?.cap, 90) : "", // words over a coding battle; after a "|", what they change to on the first hit
     own, mute: s?.mute === true, // the clip's own sound is left out
     line: cut(s?.line, 120), who: Object.hasOwn(CAST, s?.who ?? "") ? s.who : "hero", lineAt: Math.max(0, Math.min(16, Number(s?.lineAt) || 0)), // spoken behind the shot, from this beat of it
@@ -93,6 +93,9 @@ export const hasFilm = () => Boolean(process.env.FAL_KEY);
 export const NO_FILM = "Add FAL_KEY in Netlify to make film shots, then redeploy.";
 export const filmLimit = () => Number(process.env.FILM_LIMIT) || 5;
 
+// Where a hidden face is: its middle and half its height, as parts of the picture.
+const part = (n, low, high, usual) => Number.isFinite(Number(n)) && n !== null && n !== "" ? Math.max(low, Math.min(high, Number(n))) : usual;
+function hidden(b) { return b ? { x: part(b.x, 0, 1, 0.5), y: part(b.y, 0, 1, 0.36), r: part(b.r, 0.05, 0.5, 0.17) } : null; }
 export function clipRequest(job, shot) {
   const engine = engineFor(job.engine, shot), shape = job.shape === "16:9" ? "16:9" : "9:16", seconds = clipSeconds(engine, shot);
   const input = engine === "wan"
