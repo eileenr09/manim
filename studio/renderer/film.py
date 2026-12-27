@@ -526,8 +526,8 @@ def pulse(render, i, d, marks, w, h, calm=False):
         z = f"({z})*(1+{1.1 if render.steps[i].get('own') else 0.5}*{rush})"
         aim = (f"0.08*zoom*{rush}", f"-0.16*zoom*{rush}") if render.steps[i].get("own") else aim
     if i and render.steps[i - 1].get("out") == "flash":  # and this is that blow: white, then settling back
-        z = f"({z})*(1+0.32*exp(-8*it))"
-        flash.append("0.9*exp(-15*t)")
+        z = f"({z})*(1+0.2*exp(-11*it))"
+        flash.append("0.85*exp(-24*t)")
     # The picture is a little larger than the frame while it shakes, so no edge shows.
     graph = zoomed(w, h, z, f"{wave}*sin(75*it)+{aim[0]}", f"{wave}*cos(61*it)+{aim[1]}")
     if flash:
@@ -656,7 +656,7 @@ def shot(render, i, d):
         if s.get("frame") == "top":
             close, high = 1.55, 0.02
         inputs += ["-ss", at, "-i", clip]
-        punch = "," + pulse(render, i, d, marks, w, h, calm=bool(s.get("own"))) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
+        punch = "," + pulse(render, i, d, marks, w, h, calm=bool(s.get("own")) or bool(i and render.steps[i - 1].get("out") == "flash")) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
         graph.append(f"[0:v]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*{high},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
         if has_sound(clip):
