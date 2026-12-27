@@ -102,7 +102,7 @@ async function fal(url, init = {}) {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(30000), headers: { authorization: `Key ${process.env.FAL_KEY.trim()}`, "content-type": "application/json" } });
   if (r.ok) return r.json();
   const why = await r.text().catch(() => "");
-  if (/balance|locked|billing/i.test(why)) throw new Error("Your fal account is out of credit. Add some at fal.ai, then make the video again.");
+  if (/balance|locked|billing/i.test(why)) throw Object.assign(new Error("Your fal account is out of credit. Add some at fal.ai, then make the video again."), { broke: true });
   if (r.status === 401 || r.status === 403) throw new Error("fal rejected the key. Check FAL_KEY in Netlify, then redeploy.");
   throw Object.assign(new Error(`fal answered with an error (${r.status}).`), { again: r.status === 429 || r.status >= 500 });
 }

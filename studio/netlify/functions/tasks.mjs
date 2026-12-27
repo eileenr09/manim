@@ -50,6 +50,15 @@ async function makeClips(t, job) {
     const request = film.clipRequest(job, shot), key = film.clipKey(request, shot.take ?? 0), at = `jobs/${t.id}/clips/${key}`;
     waiting.push({ i, request, key, at, price: clipPrice(job.engine, job.resolution, shot), done: await db.readJson(`${at}.ok`), ticket: await db.readJson(`${at}.order`) });
   }
+  // An order fal still won't hand over for lack of credit was never made: take it off the bill and order it again.
+  for (const w of waiting) {
+    if (w.done || !w.ticket) continue;
+    try { await film.checkClip(w.ticket); } catch (e) {
+      if (!e.broke) throw e;
+      if (await db.readJson(`${w.at}.order`)) { await db.remove(`${w.at}.order`); await db.addCost(t.id, -w.price); }
+      w.ticket = null;
+    }
+  }
   const buy = waiting.filter((w) => !w.done && !w.ticket), cost = buy.reduce((n, w) => n + w.price, 0);
   if (buy.length && !film.hasFilm()) throw new Error(film.NO_FILM);
   if (cost + await db.getCost(t.id) > film.filmLimit()) throw new Error(`This would take the video past your limit of $${film.filmLimit()}. Use fewer or shorter film shots, a cheaper film model, or raise FILM_LIMIT in Netlify.`);
@@ -63,15 +72,17 @@ async function makeClips(t, job) {
     await db.addCost(t.id, w.price);
   }
   for (let round = 0; ; round++) {
+    let broke = null; // out of credit: still save every clip that did get made
     for (const w of waiting) {
       if (w.done ||= await db.readJson(`${w.at}.ok`)) continue;
-      const r = await film.checkClip(w.ticket);
+      const r = await film.checkClip(w.ticket).catch((e) => { if (!e.broke) throw e; broke = e; });
       if (!r) continue;
       if (r.failed) { w.done = { failed: true }; await db.remove(`${w.at}.order`); continue; } // the next try orders it again
       const data = await film.downloadClip(r.url), pieces = Math.ceil(data.length / PIECE);
       for (let n = 0; n < pieces; n++) await db.writeBytes(`${w.at}/${n}`, data.subarray(n * PIECE, (n + 1) * PIECE));
       await db.writeJson(`${w.at}.ok`, w.done = { pieces });
     }
+    if (broke) throw broke;
     const done = waiting.filter((w) => w.done).length;
     if (!(await current(t))) return null;
     await db.setStatus(t.id, { phase: "writing", renderId: t.renderId, done, total: waiting.length });
