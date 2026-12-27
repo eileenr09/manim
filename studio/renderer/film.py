@@ -40,6 +40,13 @@ def has_sound(path):
     return bool(run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path]).strip())
 
 
+def mean_level(path):
+    """Average level in dB."""
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True, timeout=60)
+    found = re.search(r"mean_volume: (-?[\d.]+) dB", p.stderr)
+    return float(found[1]) if found else -20.0
+
+
 def chrome(url, out, w, h, scale=1, wait=2000):
     """A picture of a page. Chrome gets an empty environment: no tokens, no secrets."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
@@ -314,12 +321,14 @@ def story(render, final, work):
         voice, room = TONE.get(who, TONE["hero"])
         trim = "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.02"
         run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", f"aresample=48000,aformat=channel_layouts=mono,{trim},areverse,{trim},areverse,{voice},"
-             "acompressor=threshold=0.1:ratio=3:attack=5:release=90:makeup=2,loudnorm=I=-17:TP=-2:LRA=7,aresample=48000", "-ar", "48000", wav])
+             "acompressor=threshold=0.1:ratio=3:attack=5:release=90:makeup=2", "-ar", "48000", wav])
+        # Lines are too short for a loudness meter, so match their average level instead.
+        gain = max(-20, min(24, -16.5 - mean_level(wav)))
         # A line never talks over the next one: it is spoken a little faster if it must be.
         long, room_left = seconds(wav), (todo[n][0] if n < len(todo) else at0) - at - 0.08
         fast = min(1.35, max(1, long / max(0.3, room_left)))
         long /= fast
-        graph.append(f"[{n}:a]atempo={fast:.4f},atrim=duration={room_left + 0.05:.3f},{room},aformat=channel_layouts=stereo,adelay={round(at * 48000)}S:all=1[v{n}]")
+        graph.append(f"[{n}:a]volume={gain:.1f}dB,alimiter=limit=0.7,atempo={fast:.4f},atrim=duration={room_left + 0.05:.3f},{room},aformat=channel_layouts=stereo,adelay={round(at * 48000)}S:all=1[v{n}]")
         inputs += ["-i", wav]
         mixed.append(f"[v{n}]")
         end = at + min(long, room_left)
