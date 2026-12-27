@@ -68,7 +68,7 @@ export function cleanShot(s, links) {
     pace: kind === "film" && ["rapid", "hold"].includes(s?.pace) ? s.pace : "normal",
     show: cut(s?.show, 3000), text: cut(s?.text, 90) || (kind === "headlines" ? cut(s?.title, 40) || "Breaking" : kind === "code" ? "Run tests & attack" : ""), sub: cut(s?.sub, 90), look: LOOKS.includes(s?.look) ? s.look : "caption",
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
-    out: ["whip", "negative", "black"].includes(s?.out) ? s.out : "cut", // how the shot ends when the song leads
+    out: ["whip", "negative", "black", "flash"].includes(s?.out) ? s.out : "cut", // how the shot ends when the song leads
     from: Math.max(0, Math.min(9, Number(s?.from) || 0)), frame: s?.frame === "top" ? "top" : "full", // seconds into the clip, and which part of the picture
     cap: kind === "code" ? cut(s?.cap, 90) : "", // words over a coding battle; after a "|", what they change to on the first hit
     own, mute: s?.mute === true, // the clip's own sound is left out

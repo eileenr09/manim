@@ -4,7 +4,7 @@ import { CAST, linesPrice, ENGINES, clipPrice, filmPrice, isFilmed, shotSeconds 
 const money = (d) => d < 0.995 ? `${Math.ceil(d * 100 - 1e-6)}\u00a2` : `$${d.toFixed(2)}`;
 const KINDS = { film: "Film footage, made by AI", code: "Coding battle: editor and fight", headlines: "Newspaper headlines, flashing", site: "Your website, scrolling", card: "Card with logo and words" };
 const PACES = { normal: "One unbroken shot", rapid: "Rapid cuts, on a beat", hold: "Slow build, no beat effects" };
-const OUTS = { cut: "Straight cut", whip: "Whip-pan blur", negative: "Negative flash", black: "Dip to black, before a drop" };
+const OUTS = { cut: "Straight cut", whip: "Whip-pan blur", negative: "Negative flash", black: "Dip to black, before a drop", flash: "Rush in and flash, into a matching punch" };
 const LOOKS = { caption: "Bold caption at the top", neon: "Glowing sign in the middle", impact: "Slams in halfway" };
 
 export const lengthOf = (shots) => shots.reduce((n, s) => n + shotSeconds(s), 0);
@@ -59,7 +59,7 @@ export function shotFields({ h, shot: s, i, job, working, changed, redraw }) {
     s.kind === "code" && h("div", { class: "shot" }, box("Code that types itself", "code", { maxLength: 800, rows: 7, class: "mono", spellcheck: false }, "textarea")),
     s.kind === "code" && h("div", { class: "shot" }, box("Words over the fight (after a | they change on the first hit)", "cap", { type: "text", maxLength: 90 })),
     s.kind === "code" && h("div", { class: "shot" }, box("New footage for the fight (leave empty to reuse your rapid film shot for free)", "show", { maxLength: 3000, rows: 2 }, "textarea")),
-    h("div", { class: "cols shot" }, box({ code: "Button", card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box({ card: "Button or web address", code: "Result after the hit" }[s.kind] ?? "Smaller second line", "sub", { type: "text", maxLength: 90 })),
+    h("div", { class: "cols shot" }, box({ code: "Button", card: "Headline", headlines: "Highlighted words, up to four" }[s.kind] ?? "Words on screen (| waits a beat, *word* in colour, ~word~ in red)", "text", { type: "text", maxLength: 90 }), s.kind !== "headlines" && box({ card: "Button or web address", code: "Result after the hit" }[s.kind] ?? "Smaller second line", "sub", { type: "text", maxLength: 90 })),
     h("div", { class: "shot" }, box("The narrator says", "say", { type: "text", maxLength: 400 })),
     job.music?.lead && h("div", { class: "cols shot" }, box("Story line spoken behind it", "line", { type: "text", maxLength: 120 }), pick("Who says it", "who", Object.fromEntries(Object.entries(CAST).map(([k, c]) => [k, c.name])), changed), box("From which beat of the shot (0 is the cut)", "lineAt", { type: "number", min: 0, max: 16, step: 0.5 })),
     isFilmed(s) && !working && h("label", { class: "check shot" }, h("input", { type: "checkbox", checked: Boolean(s.mute), onchange: (e) => { s.mute = e.target.checked; changed(); } }), "Leave out this clip's own sound"),

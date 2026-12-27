@@ -76,37 +76,65 @@ def size_for(text, w, biggest, smallest=0.034):
 
 # -- words over a picture ----------------------------------------------------
 def words(s, style, out, w, h):
+    """The words of a shot, as pictures: [(on which beat, picture)]."""
     text, sub, wide = html.escape(s["text"]), html.escape(s["sub"]), w > h
     base = h if wide else w
     a, b = style["accent"], style["accent2"]
     if s["look"] == "neon":
-        f = size_for(s["text"], base, 0.115)
-        return draw(f"""<div class=box><div class=t>{text}</div>{f'<div class=s>{sub}</div>' if sub else ''}</div>""", out, w, h, f"""
+        text, f = html.escape(bare(s["text"])), size_for(bare(s["text"]), base, 0.115)
+        return [(0, draw(f"""<div class=box><div class=t>{text}</div>{f'<div class=s>{sub}</div>' if sub else ''}</div>""", out, w, h, f"""
 body{{display:grid;place-items:center;padding:0 {w * .07:.0f}px {h * .06:.0f}px}}
 .box{{padding:{f * .55:.0f}px {f * .8:.0f}px;border:{max(3, f // 18)}px solid {a};border-radius:{f * .3:.0f}px;background:#0008;box-shadow:0 0 {f * .5:.0f}px {a}aa,inset 0 0 {f * .4:.0f}px {a}66;max-width:100%}}
 .t{{font-size:{f}px;font-weight:800;line-height:1.12;text-shadow:0 0 {f * .12:.0f}px {a},0 0 {f * .45:.0f}px {a}}}
-.s{{font-size:{f * .5:.0f}px;font-weight:600;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .3:.0f}px {b}}}""")
-    if s["look"] == "impact":
-        f = size_for(s["text"], base, 0.24, 0.07)
-        return draw(f"<div class=t>{text}</div>{f'<div class=s>{sub}</div>' if sub else ''}", out, w, h, f"""
-body{{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 {w * .05:.0f}px}}
-.t{{font-size:{f}px;font-weight:900;font-style:italic;line-height:1;letter-spacing:-.02em;transform:rotate(-4deg);paint-order:stroke;-webkit-text-stroke:{f * .09:.0f}px #101018;filter:drop-shadow(0 0 {f * .2:.0f}px {a}) drop-shadow(0 {f * .05:.0f}px 0 {b})}}
-.s{{font-size:{f * .28:.0f}px;font-weight:800;margin-top:{f * .3:.0f}px;padding:.3em .8em;background:#000b;border-radius:.3em}}""")
-    f = size_for(s["text"], base, 0.082)
-    return draw(f"<div class=t>{text}</div>{f'<div class=s>{sub}</div>' if sub else ''}", out, w, h, f"""
-body{{padding:{h * (.07 if wide else .1):.0f}px {w * .07:.0f}px 0}}
-.t{{font-size:{f}px;font-weight:800;line-height:1.16;paint-order:stroke;-webkit-text-stroke:{f * .14:.0f}px #000a;text-shadow:0 {f * .05:.0f}px {f * .3:.0f}px #000c}}
-.s{{font-size:{f * .58:.0f}px;font-weight:600;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .3:.0f}px #000,0 0 {f * .15:.0f}px #000}}""")
+.s{{font-size:{f * .5:.0f}px;font-weight:600;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .3:.0f}px {b}}}"""))]
+    parts, big = groups(s["text"]), s["look"] == "impact"
+    f = size_for(bare(s["text"]), base * (0.86 if big else 0.96), 0.24 if big else 0.087, 0.07 if big else 0.034)
+    # Slams sit above the middle: an app's buttons run down the right and its caption fills the bottom.
+    where = f"display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 {w * .1:.0f}px {h * .12:.0f}px" if big else f"padding:{h * (.07 if wide else .085):.0f}px {w * .08:.0f}px 0"
+    layers = []
+    for n, (beat_, _) in enumerate(parts):
+        body = " ".join(f"<span{'' if k == n else ' class=x'}>{marked(x)}</span>" for k, (_, x) in enumerate(parts))
+        body = f"<div class=t>{body}</div>" + (f"<div class='s{'' if n == len(parts) - 1 else ' x'}'>{sub}</div>" if sub else "")
+        p = draw(body, Path(out).with_stem(f"{Path(out).stem}{n}"), w, h, f"body{{{where}}} .x{{visibility:hidden}} .t{{{letters(f, style)}{'transform:rotate(-4deg);' if big else ''}}} {inks(style)}"
+                 f".s{{font-size:{f * (.28 if big else .5):.0f}px;font-weight:800;margin-top:{f * .3:.0f}px;text-shadow:0 0 {f * .2:.0f}px #000,0 0 {f * .1:.0f}px #000}}")
+        layers.append((beat_, p))
+    return layers
 
 
-def arrive(look, t, marks=None):
-    """How a layer of words moves in: (fade filter, overlay position). Given beats, words slam in on one."""
-    if look == "impact":
-        at = min(marks[1:-1] or [0], key=lambda x: abs(x - t * 0.5)) if marks else round(t * 0.45, 2)
-        return f"fade=in:st={at}:d=0.08:alpha=1", f"x='if(lt(t,{at}+0.35),12*sin(90*t)*(1-(t-{at})/0.35),0)':y='-H*0.05*max(0,1-(t-{at})/0.12)'"
-    if look == "neon":
-        return "fade=in:st=0.25:d=0.35:alpha=1", "x=0:y=0"
-    return "fade=in:st=0:d=0.2:alpha=1", "x=0:y='-H*0.02*pow(max(0,1-t/0.3),2)'"
+def groups(text):
+    """Words that arrive one after another: each "|" is one beat of the song."""
+    return [(k, x.strip()) for k, x in enumerate(text.split("|")) if x.strip()] or [(0, "")]
+
+
+def bare(text):
+    return re.sub(r"[*~|]+", " ", text).strip()
+
+
+def marked(text):
+    """*word* takes the accent colour, ~word~ the colour of damage."""
+    text = re.sub(r"\*([^*]+)\*", r"<b class=a>\1</b>", html.escape(text))
+    return re.sub(r"~([^~]+)~", r"<b class=d>\1</b>", text)
+
+
+HURT = "#ff4d3d"
+
+
+def letters(f, style):
+    """The one style every caption is set in: heavy, leaning, with a hard shadow like a damage number."""
+    return (f"font-size:{f}px;font-weight:900;font-style:italic;line-height:1.06;letter-spacing:-.02em;paint-order:stroke;-webkit-text-stroke:{f * .15:.0f}px #0a0d10;"
+            f"filter:drop-shadow({f * .035:.1f}px {f * .055:.1f}px 0 #0a0d10) drop-shadow(0 0 {f * .16:.0f}px #000a);")
+
+
+def inks(style):
+    return f"b{{font-weight:900}} .a{{color:{style['accent']}}} .d{{color:{HURT}}}"
+
+
+def slam(at, beats, w):
+    """(fade filter, overlay position) for words that drop in at one moment, then tremble on each blow."""
+    fade = "null" if at <= 0 else f"fade=in:st={at:.3f}:d=0.05:alpha=1"
+    drop = "0" if at <= 0 else f"-H*0.035*pow(max(0,1-max(0,t-{at:.3f})/0.1),2)"
+    jolt = "+".join(f"gte(t,{x:.3f})*exp(-13*(t-{x:.3f}))" for x in beats) or "0"
+    return fade, f"x='{w * 0.011:.1f}*sin(88*t)*({jolt})':y='{drop}+{w * 0.007:.1f}*cos(71*t)*({jolt})'"
 
 
 # -- pictures ----------------------------------------------------------------
@@ -127,7 +155,7 @@ def streaks(style, d, w, h):
 
 def card(s, style, d, w, h):
     base, title = min(w, h), s["text"] or style["title"]
-    f = size_for(title, base, 0.115)
+    f = size_for(max((x for _, x in groups(title)), key=len), base, 0.12)
     logo = style.get("logo") if s["kind"] == "card" else None
     drawn = None
     if logo:
@@ -142,13 +170,20 @@ def card(s, style, d, w, h):
             drawn = None  # the words are enough
     top = h * ((.12 if w > h else .24) + (0 if drawn else .1)) + (base * .26 + base * .07 if drawn else 0)
     back = draw("", d / "back.png", w, h, f"body{{{backdrop(style, w, h)}}}")
-    head = draw(f"<div>{html.escape(title)}</div>", d / "head.png", w, h, f"body{{{f'padding:{top:.0f}px {w * .07:.0f}px 0' if drawn else f'display:grid;place-items:center;padding:0 {w * .07:.0f}px'}}} div{{font-size:{f}px;font-weight:900;line-height:1.08;letter-spacing:-.02em;text-shadow:0 0 {f * .5:.0f}px {style['accent']}88}}")
-    layers = [(head, 0.35)]
+    heads, subs = groups(title), groups(s["sub"]) if s["sub"] else []
+    g = size_for(bare(s["sub"]).split(" ")[0] if len(subs) > 1 else bare(s["sub"]), base, 0.06) if subs else 0
+    place = f"padding:{top:.0f}px {w * .08:.0f}px 0" if drawn else f"display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 {w * .1:.0f}px {h * .1:.0f}px"
+    count, layers = len(heads) + len(subs), []
+    for n in range(count):
+        show = lambda k: "" if k == n else " x"  # noqa: E731
+        body = "".join(f"<div class='h{show(k)}{' big' if k else ''}'>{marked(x)}</div>" for k, (_, x) in enumerate(heads))
+        body += "".join(f"<div class='{'more' if k else 'pill'}{show(len(heads) + k)}'>{marked(x)}</div>" for k, (_, x) in enumerate(subs))
+        art = draw(body, d / f"line{n}.png", w, h, f"body{{{place}}} .x{{visibility:hidden}} .h{{{letters(f, style)}}} .big{{font-size:{f * 1.45:.0f}px;margin-top:{f * .3:.0f}px}} {inks(style)}"
+                   f".pill{{display:inline-block;margin-top:{f * .8:.0f}px;font-size:{g}px;font-weight:800;padding:.6em 1.2em;border:{max(2, g // 12)}px solid {style['accent']};border-radius:.6em;background:{style['background']}cc;box-shadow:0 0 {g}px {style['accent']}55}}"
+                   f".more{{margin-top:{g * .7:.0f}px;font-size:{g * .85:.0f}px;font-weight:800}}")
+        layers.append((heads[n][0] if n < len(heads) else heads[-1][0] + 1 + subs[n - len(heads)][0], art))
     if drawn:
-        layers.insert(0, (drawn, 0.05))
-    if s["sub"]:
-        g = size_for(s["sub"], base, 0.055)
-        layers.append((draw(f"<div>{html.escape(s['sub'])}</div>", d / "sub.png", w, h, f"body{{display:flex;justify-content:center;align-items:flex-end;padding:0 {w * .07:.0f}px {h * (.12 if w > h else .2):.0f}px}} div{{font-size:{g}px;font-weight:700;padding:.7em 1.4em;border:{max(2, g // 14)}px solid {style['accent']};border-radius:.6em;background:{style['accent']}22;box-shadow:0 0 {g}px {style['accent']}55}}"), 0.7))
+        layers.insert(0, (0, drawn))
     return back, streaks(style, d, w, h), layers
 
 
@@ -270,7 +305,7 @@ def health(style, d, w, h, name, foe):
     b = min(w, h * 1.4)
     row = lambda who, v, c, side: f"<div style='text-align:{side}'><span>{who}</span><b><i style='width:{v}%;background:{c};float:{side}'></i></b></div>"  # noqa: E731
     return draw(row("YOU", 82, "linear-gradient(#6fe36a,#2fa53a)", "left") + row("RIVAL", foe, "linear-gradient(#ff6a62,#c3262c)", "right"), d / name, w, h,
-                f"body{{display:flex;gap:6%;padding:{h * .06:.0f}px 4% 0;background:linear-gradient(#000a,transparent 30%)}} div{{flex:1}} span{{font-size:{b * .036:.0f}px;font-weight:800;text-shadow:0 0 6px #000}} b{{display:block;height:{b * .032:.0f}px;margin-top:4px;border:2px solid #fff;background:#0009}} i{{height:100%}}")
+                f"body{{display:flex;gap:6%;padding:{h * .15:.0f}px 8% 0;background:linear-gradient(#000a,transparent 30%)}} div{{flex:1}} span{{font-size:{b * .036:.0f}px;font-weight:800;text-shadow:0 0 6px #000}} b{{display:block;height:{b * .032:.0f}px;margin-top:4px;border:2px solid #fff;background:#0009}} i{{height:100%}}")
 
 
 def score(render, final, chapters, work):
@@ -291,6 +326,8 @@ def score(render, final, chapters, work):
             long, marks = timing(render, i, work / f"step{i}")
             if s.get("out") == "black" and i + 1 < len(render.steps):
                 hush.append(at + long)
+                booms.append(at + long)
+            if s.get("out") == "flash" and i + 1 < len(render.steps):
                 booms.append(at + long)
             if s["kind"] == "code":
                 thuds += [at + x for x in blows(s, marks)[0]]
@@ -483,8 +520,16 @@ def pulse(render, i, d, marks, w, h, calm=False):
             split.append(f"between(t,{at:.3f},{at + 0.1:.3f})")
     z = f"({frame})*(1+({kick})*exp(-9*({since})))"
     wave = f"({shake})*0.022*exp(-10*({since}))"
+    aim = ("0", "0")
+    if way == "flash":  # rush at the fists in the last moments, so the next shot's blow is this one landing
+        rush = f"pow(min(1,max(0,(it-{end - 0.2:.3f})/0.2)),2)"
+        z = f"({z})*(1+{1.1 if render.steps[i].get('own') else 0.5}*{rush})"
+        aim = (f"0.08*zoom*{rush}", f"-0.16*zoom*{rush}") if render.steps[i].get("own") else aim
+    if i and render.steps[i - 1].get("out") == "flash":  # and this is that blow: white, then settling back
+        z = f"({z})*(1+0.32*exp(-8*it))"
+        flash.append("0.9*exp(-15*t)")
     # The picture is a little larger than the frame while it shakes, so no edge shows.
-    graph = zoomed(w, h, z, f"{wave}*sin(75*it)", f"{wave}*cos(61*it)")
+    graph = zoomed(w, h, z, f"{wave}*sin(75*it)+{aim[0]}", f"{wave}*cos(61*it)+{aim[1]}")
     if flash:
         # A cut on the bar's first or third beat lands overexposed and settles in three frames.
         burst = "" if calm or first % 2 else ":contrast='1+0.9*exp(-14*t)'"
@@ -501,6 +546,8 @@ def leave(way, end, w):
     if way == "negative":
         on = f"enable='gte(t,{end - 2 / FPS - 0.01:.3f})'"
         return f",format=gbrp,negate={on},hue=s=0:{on}"
+    if way == "flash":
+        return f",eq=brightness=0.45:contrast=1.4:enable='gte(t,{end - 1 / FPS - 0.01:.3f})'"
     if way == "black":
         return f",fade=out:st={end - 0.2:.3f}:d=0.13"
     return ""
@@ -556,7 +603,7 @@ def shot(render, i, d):
             jab = "," + zoomed(cw, ch, "1.02+" + "+".join(f"0.16*exp(-9*max(0,it-{x:.3f}))*gte(it,{x:.3f})" for x in lands)) + ",colorbalance=gm=0.35:gh=0.25:enable='" + "+".join(f"between(t,{x:.3f},{x + 0.1:.3f})" for x in lands) + "'"
         graph.append(f"[0:v]scale={cw}:{ch}:force_original_aspect_ratio=increase:flags=lanczos,crop={cw}:{ch}:(iw-ow)/2:(ih-oh)*0.42,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{jab},pad={w}:{h}:{cx}:0[f0]")
         inputs += ["-f", "concat", "-safe", "0", "-i", listing]
-        left = [67 - (67 - 6) * k / len(lands) for k in range(len(lands) + 1)]
+        left = [100 - 94 * k / len(lands) for k in range(len(lands) + 1)] if len(lands) > 1 else [67, 6]
         bars = [still(health(m, d, cw, ch, f"hp{k}.png", v)) for k, v in enumerate(left)]
         graph.append(f"[1:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t}[ed];[f0][ed]overlay={px}:{py}[h0]")
         for k, (b, a, z) in enumerate(zip(bars, [0, *lands], [*lands, t + 1])):
@@ -564,13 +611,20 @@ def shot(render, i, d):
         glow = "+".join(f"{0.2 if len(lands) == 1 else 0.09}*exp(-11*max(0,t-{x}))*gte(t,{x})" for x in lands)
         caps = [x.strip() for x in str(s.get("cap") or "").split("|")][:2]
         if caps[0]:
-            size = lambda x: round(min(cw * 0.074, cw * 0.82 / (len(x) * 0.6)))  # noqa: E731
+            size = round(cw * 0.068)
+            jolted = slam(0, lands, cw)[1].replace("x='", f"x='{cx}+")
             for k, x in enumerate(caps):
-                art = draw(f"<div>{html.escape(x)}</div>", d / f"cap{k}.png", cw, ch, f"body{{display:flex;align-items:flex-end;justify-content:center;padding-bottom:{ch * .05:.0f}px}} div{{font-size:{size(x)}px;font-weight:900;white-space:nowrap;paint-order:stroke;-webkit-text-stroke:{size(x) * .16:.0f}px #000c;text-shadow:0 0 {size(x) * .4:.0f}px #000}}")
+                art = draw(f"<div>{marked(x)}</div>", d / f"cap{k}.png", cw, ch, f"body{{display:flex;align-items:flex-end;justify-content:center;padding:0 {cw * .07:.0f}px {ch * .05:.0f}px}} div{{{letters(size, m)}}} {inks(m)}")
                 n = still(art)
                 when = f"gte(t,{lands[0] if k else 0})" + (f"*lt(t,{lands[0]})" if not k and len(caps) > 1 else "")
-                graph.append(f"[h{len(bars) + k}][{n}:v]overlay={cx}:0:enable='{when}'[h{len(bars) + k + 1}]")
+                graph.append(f"[h{len(bars) + k}][{n}:v]overlay={jolted}:enable='{when}'[h{len(bars) + k + 1}]")
         last = len(bars) + (len(caps) if caps[0] else 0)
+        if len(lands) > 1:  # each passed test shows the damage it did
+            for k, x in enumerate(lands):
+                n = still(draw(f"<div>-{round(100 / len(lands))}</div>", d / f"hurt{k}.png", cw, ch, f"div{{position:absolute;left:{(52, 60, 46)[k % 3]}%;top:{(30, 36, 27)[k % 3]}%;{letters(round(cw * .15), m)}transform:rotate(-5deg);text-shadow:{cw * .008:.0f}px {cw * .011:.0f}px 0 {HURT}}}"))
+                gone = min(x + 0.36, lands[k + 1] if k + 1 < len(lands) else t)
+                graph.append(f"[h{last}][{n}:v]overlay=x={cx}:y='-H*0.09*min(1,max(0,t-{x:.3f})/0.36)':enable='gte(t,{x})*lt(t,{gone:.3f})'[h{last + 1}]")
+                last += 1
         graph.append(f"[h{last}]eq=brightness='{glow}':eval=frame{',' + pulse(render, i, d, marks, w, h, calm=True) if hits else ''},format=rgba[p0]")
         picture = "p0"
         drums = beat(d / "beat.wav", t, lands, keys)
@@ -602,7 +656,7 @@ def shot(render, i, d):
         if s.get("frame") == "top":
             close, high = 1.55, 0.02
         inputs += ["-ss", at, "-i", clip]
-        punch = "," + pulse(render, i, d, marks, w, h) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
+        punch = "," + pulse(render, i, d, marks, w, h, calm=bool(s.get("own"))) if hits else "," + zoomed(w, h, "1+0.12*exp(-9*it)") if t < 1.3 else ""
         graph.append(f"[0:v]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*{high},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
         if has_sound(clip):
@@ -642,20 +696,32 @@ def shot(render, i, d):
         back, lines, layers = card(s, m, d, w, h)
         a, b = still(back), still(lines)
         graph.append(f"[{a}:v][{b}:v]overlay=x=0:y='-H+mod(t*H/9,H)':shortest=1[c0]")
-        for k, (p, at) in enumerate(layers):
+        for k, (on, p) in enumerate(layers):
             n = still(p)
+            at = marks[min(on, len(marks) - 1)] if hits else (0.05 if on < 0 else 0.35 + 0.35 * on)
+            if hits:
+                fade, where = slam(at, marks[:-1], w)
+                graph.append(f"[{n}:v]format=rgba,{fade}[l{k}];[c{k}][l{k}]overlay={where}:shortest=1[c{k + 1}]")
+                continue
             graph.append(f"[{n}:v]format=rgba,fade=in:st={at}:d=0.35:alpha=1[l{k}];[c{k}][l{k}]overlay=x=0:y='H*0.03*pow(max(0,1-max(0,t-{at})/0.5),3)':shortest=1[c{k + 1}]")
         picture = f"c{len(layers)}"
         if hits:
             graph.append(f"[{picture}]{pulse(render, i, d, marks, w, h, calm=True)}[cp]")
             picture = "cp"
     elif s["kind"] not in ("headlines", "code") and (s["text"] or s["sub"]):
-        n = still(words({**s, "look": "caption"} if s["kind"] == "site" else s, m, d / "words.png", w, h))
-        fade, where = arrive("caption" if s["kind"] == "site" else s["look"], t, marks if hits else None)
-        if i == 0 and s["look"] == "caption":
-            fade, where = "null", "x=0:y=0"  # readable from the very first frame
-        graph.append(f"[{n}:v]format=rgba,{fade}[w];[{picture}][w]overlay={where}:shortest=1[pw]")
-        picture = "pw"
+        look = "caption" if s["kind"] == "site" else s["look"]
+        for k, (on, art) in enumerate(words({**s, "look": look}, m, d / "words.png", w, h)):
+            n = still(art)
+            if look == "neon":
+                fade, where = "fade=in:st=0.25:d=0.35:alpha=1", "x=0:y=0"
+            else:
+                # Given beats, words arrive on them. A slam waits for the middle of a longer shot.
+                step = marks if hits else [x * 0.42 for x in range(len(marks) + 9)]
+                late = min(range(1, len(marks) - 1), key=lambda x: abs(marks[x] - t * 0.5)) if hits and look == "impact" and len(marks) > 4 else 0
+                at = min(step[min(on + late, len(step) - 1)], max(0, t - 0.3))
+                fade, where = slam(at, marks[:-1] if hits else [at], w)
+            graph.append(f"[{n}:v]format=rgba,{fade}[w{k}];[{picture}][w{k}]overlay={where}:shortest=1[pw{k}]")
+            picture = f"pw{k}"
     graph.append(f"[{picture}]trim=duration={t},format=yuv420p[v]")
 
     # Sound: the clip's own, turned down while the narrator speaks.
