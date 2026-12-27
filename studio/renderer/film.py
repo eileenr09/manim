@@ -324,6 +324,18 @@ def timing(render, i, d):
     return (marks[-1] - marks[0]) / FPS, [(m - marks[0]) / FPS for m in marks]
 
 
+def played(render, i, d):
+    """How many shots already used this shot's clip, and how far into it they got."""
+    key = (render.steps[i]["clip"] or {}).get("key")
+    before = [k for k in range(i) if render.steps[k]["clip"] and render.steps[k]["clip"]["key"] == key]
+    return len(before), sum(timing(render, k, d.parent / f"step{k}")[0] for k in before)
+
+
+def shared(render, i):
+    key = (render.steps[i]["clip"] or {}).get("key")
+    return sum(bool(x["clip"]) and x["clip"]["key"] == key for x in render.steps) > 1
+
+
 def rapid(own, marks):
     """The list of cuts: (clip, where it starts, how long, zoom)."""
     n, cuts = len(marks) - 1, []
@@ -372,7 +384,10 @@ def shot(render, i, d):
         if clip:
             fight = fetch(render, clip, d)
             # The end of the clip is the best part: let it play into the hit.
-            inputs += ["-ss", max(0, seconds(fight) - t - 0.2 - (i % 3) * 0.7), "-i", fight]
+            # A clip that other shots use too carries on from where they stopped.
+            last = max(0, seconds(fight) - t - 0.05)
+            at = min(last, played(render, i, d)[1]) if s["clip"] and shared(render, i) else max(0, seconds(fight) - t - 0.2 - (i % 3) * 0.7)
+            inputs += ["-ss", at, "-i", fight]
         else:
             inputs += ["-loop", "1", "-i", draw("", d / "back.png", cw, ch, f"body{{{backdrop(m, cw, ch)}}}")]
         graph.append(f"[0:v]scale={cw}:{ch}:force_original_aspect_ratio=increase:flags=lanczos,crop={cw}:{ch}:(iw-ow)/2:(ih-oh)*0.42,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS,pad={w}:{h}:{cx}:0[f0]")
@@ -401,9 +416,13 @@ def shot(render, i, d):
         clip = fetch(render, s["clip"], d)
         # A quick shot joins its clip once things are moving, and lands with a small punch.
         quick = t < 1.3 and not spoken and s.get("engine") == "wan"
-        inputs += ["-ss", min(1.2, max(0, seconds(clip) - t - 0.1)) if quick else 0, "-i", clip]
+        uses, at = played(render, i, d)
+        # Another shot from the same clip carries on where the last one stopped, framed closer.
+        at = min(at, max(0, seconds(clip) - t - 0.05)) if uses else min(1.2, max(0, seconds(clip) - t - 0.1)) if quick else 0
+        close = (1, 1.3, 1.15)[uses % 3]
+        inputs += ["-ss", at, "-i", clip]
         punch = f",scale=w='trunc({w}*(1+0.12*exp(-9*t))/2)*2':h=-2:eval=frame,crop={w}:{h},setsar=1" if t < 1.3 else ""
-        graph.append(f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
+        graph.append(f"[0:v]scale={round(w * close / 2) * 2}:{round(h * close / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:(iw-ow)/2:(ih-oh)*0.4,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{punch},format=rgba[p0]")
         picture = "p0"
         if has_sound(clip):
             sound = 0

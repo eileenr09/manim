@@ -134,13 +134,19 @@ export async function reworkFilm(job, instruction) {
   const film = job.storyboard, beat = 60 / (job.beat ?? 120);
   const next = cleanFilm(await ask({
     best: true, maxTokens: 32000, schema: FILM, system: FILM_DIRECTOR,
-    user: `The video is for this request:\n${job.prompt.slice(0, 4000)}\n\nThis is the edit now:\n${JSON.stringify({ ...film, logo: undefined }, null, 1)}\n\nLinks: ${job.links.join(" ") || "none"}\nThe song has ${job.beat ?? 120} beats a minute, so one beat is ${beat.toFixed(3)} seconds. Give every length as a whole number of beats, in seconds.\n\n<request>\n${instruction}\n</request>\n\nReturn the whole edit after this change, with at most ${MOST} shots. Footage has been paid for: keep a film shot you still want under exactly the same title, and give new shots new titles. Never use one title twice.`,
+    user: `The video is for this request:\n${job.prompt.slice(0, 4000)}\n\nThis is the edit now:\n${JSON.stringify({ ...film, logo: undefined }, null, 1)}\n\nLinks: ${job.links.join(" ") || "none"}\nThe song has ${job.beat ?? 120} beats a minute, so one beat is ${beat.toFixed(3)} seconds. Give every length as a whole number of beats, in seconds.\n\n<request>\n${instruction}\n</request>\n\nReturn the whole edit after this change, with at most ${MOST} shots. Footage has been paid for: keep a film shot you still want under exactly the same title, and give new shots new titles. Never use one title twice. To use more of a clip for free, give a film or code shot its own title and make show exactly: footage of "Title", naming the film shot whose clip it carries on with.`,
   }), job.links);
   if (!next.steps.length) throw new Error("No shots came back. Please try again.");
   const had = new Map(film.steps.map((s) => [s.title.toLowerCase(), s])), used = new Set();
   for (const s of next.steps) {
     const old = had.get(s.title.toLowerCase());
     if (old?.kind === "film" && s.kind === "film" && !used.has(old)) { used.add(old); Object.assign(s, { show: old.show, take: old.take, engine: old.engine ?? "same" }); }
+  }
+  // `footage of "Title"` means: carry on with that shot's clip.
+  const now = new Map(next.steps.map((s) => [s.title.toLowerCase(), s]));
+  for (const s of next.steps) {
+    const name = /^footage of ["“]?(.+?)["”]?\.?$/i.exec(s.show.trim())?.[1].toLowerCase(), from = now.get(name) ?? had.get(name);
+    if (from && from !== s && !/^footage of /i.test(from.show)) Object.assign(s, { show: from.show, take: from.take, engine: from.engine ?? "same" });
   }
   return { ...next, logo: film.logo ?? null };
 }

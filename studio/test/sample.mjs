@@ -13,9 +13,13 @@ export const film = {
   ],
 };
 // A hype edit: one bought shot kept (with its words changed), and many cheap new ones.
+// A film shot kept, one that carries on with its clip twice more, two that share a new clip, and a coding screen on borrowed footage.
 export const rework = { ...film, steps: [film.steps[0], { ...film.steps[1], show: "Changed wording that must not cost anything." },
-  ...Array.from({ length: 14 }, (_, i) => ({ ...base, title: `New ${i + 1}`, kind: "film", engine: "wan", seconds: i % 3 ? 0.345 : 0.69, show: `A different picture, number ${i + 1}, in a neon arena.`, text: i % 5 ? "" : "WIN", look: "impact" })),
-  film.steps[3], film.steps.at(-1)] };
+  { ...film.steps[1], title: "More of it", seconds: 0.69, show: `footage of "${film.steps[1].title}"`, text: "" },
+  { ...film.steps[1], title: "Falls", kind: "film", engine: "same", seconds: 1.38, show: "A robot falls to its knees, then rises.", text: "" },
+  { ...film.steps[1], title: "Rises", kind: "film", engine: "same", seconds: 1.38, show: "footage of \"Falls\"", text: "GET UP", look: "impact" },
+  { ...film.steps[1], title: "Run", kind: "code", seconds: 2.07, show: `footage of "${film.steps[1].title}"`, text: "Run tests & attack", sub: "12/12", code: "def f(x):\n    return x" },
+  film.steps.at(-1)] };
 export const shot = { ...film.steps[1], title: "A new hook", text: "One bug left", look: "neon" };
 export const demoPage = `<!doctype html><title>Demo &amp; Co</title><meta name="description" content="Coding battles"><meta name="theme-color" content="#2fe0d0"><h1>Coding battles</h1><p>Fight with code.</p><script>ignored()</script>`;
 

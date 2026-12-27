@@ -59,7 +59,7 @@ async function makeClips(t, job) {
       w.ticket = null;
     }
   }
-  const buy = waiting.filter((w) => !w.done && !w.ticket), cost = buy.reduce((n, w) => n + w.price, 0);
+  const buy = waiting.filter((w, n) => !w.done && !w.ticket && waiting.findIndex((x) => x.key === w.key) === n), cost = buy.reduce((n, w) => n + w.price, 0);
   if (buy.length && !film.hasFilm()) throw new Error(film.NO_FILM);
   if (cost + await db.getCost(t.id) > film.filmLimit()) throw new Error(`This would take the video past your limit of $${film.filmLimit()}. Use fewer or shorter film shots, a cheaper film model, or raise FILM_LIMIT in Netlify.`);
   for (const w of buy) {
@@ -71,6 +71,7 @@ async function makeClips(t, job) {
     await db.writeJson(`${w.at}.order`, w.ticket);
     await db.addCost(t.id, w.price);
   }
+  for (const w of waiting) if (!w.done) w.ticket ??= await db.readJson(`${w.at}.order`); // shots that share a clip
   for (let round = 0; ; round++) {
     let broke = null; // locked or rejected: still save every clip that did get made
     for (const w of waiting) {

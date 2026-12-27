@@ -23,4 +23,13 @@ export const clipPrice = (engine, resolution, shot) => {
   const e = ENGINES[engine];
   return e.clip ?? e.second[resolution === "1080" ? 1080 : 720] * clipSeconds(engine, shot);
 };
-export const filmPrice = (engine, resolution, shots) => shots.reduce((n, s) => n + clipPrice(engine, resolution, s), 0);
+// Shots with the same words and take share one clip, so it is paid for once.
+export const filmPrice = (engine, resolution, shots) => {
+  const seen = new Set();
+  return shots.reduce((n, s) => {
+    const e = engineFor(engine, s), id = JSON.stringify([e, clipSeconds(e, s), s.show, s.take ?? 0]);
+    if (!isFilmed(s) || seen.has(id)) return n;
+    seen.add(id);
+    return n + clipPrice(engine, resolution, s);
+  }, 0);
+};
