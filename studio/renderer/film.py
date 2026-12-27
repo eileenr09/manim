@@ -214,13 +214,24 @@ def coloured(line):
     return "".join(out) + html.escape(line[at:])
 
 
-def coding(s, style, d, w, h, t, hit):
+def blows(s, marks):
+    """When punches land in a coding battle, and what the result says at each one. A
+    longer shot lands one on every beat while its tests pass: 3/12, 6/12, up to 12/12."""
+    n, tests = len(marks) - 1, re.match(r"(\d+)\s*/\s*(\d+)(.*)", s["sub"])
+    if n < 6 or not tests:
+        return [marks[max(1, round(n * 0.62))] if n > 1 else marks[-1] * 0.62], [s["sub"]]
+    at = marks[max(2, round(n * 0.36)):n - 1]
+    return at, [f"{round(int(tests[2]) * (k + 1) / len(at))}/{tests[2]}{tests[3]}" for k in range(len(at))]
+
+
+def coding(s, style, d, w, h, t, lands, says):
     """The editor panel at every moment: code typing itself, the button, the result.
     Returns (listing of pictures for FFmpeg, when keys are pressed)."""
+    hit = lands[0]
     lines, a = s["code"].split("\n"), style["accent"]
     total = sum(map(len, lines)) + len(lines)
     typed = max(4, min(34, round(hit * 0.86 * 11)))
-    states = [(round(total * (k + 1) / typed), "") for k in range(typed)] + [(total, "down"), (total, "done")]
+    states = [(round(total * (k + 1) / typed), "") for k in range(typed)] + [(total, "down")] + [(total, x) for x in range(len(says))]
     f = min(w * 0.88 / ((max(28, max(map(len, lines))) + 5) * 0.61), h * 0.52 / (max(6, len(lines)) * 1.5))
     bar, label = f * 2, html.escape(s["text"])
     def panel(shown, mode):
@@ -230,8 +241,8 @@ def coding(s, style, d, w, h, t, hit):
                 break
             here, left = line[:left], left - len(line) - 1
             rows.append(f"<div><i>{n + 1}</i>{coloured(here)}{'<s></s>' if left <= 0 or n == len(lines) - 1 else ''}</div>")
-        result = f"<em>{html.escape(s['sub'])}</em>" if mode == "done" and s["sub"] else ""
-        return f"<section><main class=e><header><b style='background:#ff5f57'></b><b style='background:#febc2e'></b><b style='background:#28c840'></b><span>solution</span></header><pre>{''.join(rows)}</pre></main><p class='{mode}'>{label}</p>{result}</section>"
+        result = f"<em>{html.escape(says[mode])}</em>" if isinstance(mode, int) and says[mode] else ""
+        return f"<section><main class=e><header><b style='background:#ff5f57'></b><b style='background:#febc2e'></b><b style='background:#28c840'></b><span>solution</span></header><pre>{''.join(rows)}</pre></main><p class='{'done' if isinstance(mode, int) else mode}'>{label}</p>{result}</section>"
     css = f"""body{{text-align:left}} section{{position:relative;width:{w}px;height:{h}px;overflow:hidden;background:radial-gradient(circle at 50% 100%,{a}30,transparent 60%),{style['background']}}}
 .e{{position:absolute;left:4%;right:4%;top:4%;height:72%;background:#111824;border:2px solid {a};border-radius:{f * .5:.0f}px;box-shadow:0 0 {f:.0f}px {a}66;overflow:hidden}}
 header{{height:{bar:.0f}px;background:#1d2636;display:flex;align-items:center;gap:{f * .35:.0f}px;padding:0 {f * .8:.0f}px}} header b{{width:{f * .55:.0f}px;height:{f * .55:.0f}px;border-radius:50%}} header span{{margin-left:{f * .5:.0f}px;font:600 {f * .8:.0f}px 'DejaVu Sans Mono',monospace;color:#cfe}}
@@ -249,7 +260,7 @@ em{{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) rotate(-3d
             run(["ffmpeg", "-v", "error", "-y", "-i", sheet, "-vf", f"crop={w}:{h}:0:{n * h}", page])
             pages.append(page)
     step = hit * 0.86 / typed
-    long = [step] * typed + [hit * 0.14, t - hit + 1]
+    long = [step] * typed + [hit * 0.14] + [b - a for a, b in zip(lands, [*lands[1:], t + 1])]
     listing = d / "states.txt"
     listing.write_text("".join(f"file '{p}'\nduration {x:.4f}\n" for p, x in zip(pages, long, strict=True)) + f"file '{pages[-1]}'\n")
     return listing, [k * step for k in range(typed)] + [hit * 0.86]
@@ -273,6 +284,17 @@ def score(render, final, chapters, work):
     for c, s in zip(chapters, render.steps, strict=True):
         loud = 0.4 if s["say"] else 1 if lead else 0.5 if s["kind"] == "film" and s.get("pace") != "rapid" else 0.75 if s["kind"] in ("film", "code") else 1
         level = f"if(gte(t,{c['at']}),{loud},{level})"
+    booms, thuds, hush = [], [], []
+    if lead:
+        for i, s in enumerate(render.steps):
+            at = sum(timing(render, k, work / f"step{k}")[0] for k in range(i))
+            long, marks = timing(render, i, work / f"step{i}")
+            if s.get("out") == "black" and i + 1 < len(render.steps):
+                hush.append(at + long)
+                booms.append(at + long)
+            if s["kind"] == "code":
+                thuds += [at + x for x in blows(s, marks)[0]]
+    quiet = "1" + "".join(f"-0.94*between(t,{x - 0.3:.3f},{x - 0.01:.3f})" for x in hush)
     out, graph = work / "scored.mp4", []
     if cuts:
         # Parts of the song, joined so the beat never breaks. Singers start a word just
@@ -288,8 +310,15 @@ def score(render, final, chapters, work):
     else:
         graph.append(f"[1:a]atrim=start={m['start']},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[song]")
     even = "volume=0.6" if lead else "loudnorm=I=-15:TP=-1.5:LRA=11"  # a song that leads keeps its own ups and downs
-    graph.append(f"[song]{even},aresample=48000,asetnsamples=1024,volume='{level}':eval=frame,apad,atrim=duration={t:.3f},afade=out:st={max(0, t - 0.8):.2f}:d=0.8[s]")
-    graph.append(f"[0:a]volume={0.25 if lead else 1}[v];[v][s]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.9[a]")
+    graph.append(f"[song]{even},aresample=48000,asetnsamples=256,volume='({level})*({quiet})':eval=frame,apad,atrim=duration={t:.3f},afade=out:st={max(0, t - 0.8):.2f}:d=0.8[s]")
+    extra = ""
+    for k, (x, big) in enumerate([(x, True) for x in booms] + [(x, False) for x in thuds]):
+        # A made-up impact: a falling bass note under a crack of noise.
+        note = ("0.95*exp(-3.4*t)*sin(2*PI*(40*t+7*(1-exp(-16*t))))+0.4*exp(-26*t)*(random(0)*2-1)" if big
+                else "0.42*exp(-12*t)*sin(2*PI*(58*t+5*(1-exp(-30*t))))+0.16*exp(-45*t)*(random(0)*2-1)")
+        graph.append(f"aevalsrc='{note}':s=48000:d={1.4 if big else 0.35},aformat=channel_layouts=stereo,adelay={round(x * 48000)}S:all=1[b{k}]")
+        extra += f"[b{k}]"
+    graph.append(f"[0:a]asetnsamples=256,volume='{0.25 if lead else 1}*({quiet})':eval=frame[v];[v][s]{extra}amix=inputs={2 + len(booms) + len(thuds)}:normalize=0:duration=first,alimiter=limit=0.9[a]")
     run(["ffmpeg", "-v", "error", "-y", "-i", final, "-i", song, "-filter_complex", ";".join(graph),
          "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
     out.replace(final)
@@ -503,10 +532,11 @@ def shot(render, i, d):
         picture = "p0"
         drums = beat(d / "beat.wav", t, marks[:-1], [k * page for k in range(n)])
     elif s["kind"] == "code":
-        hit = marks[max(1, round((len(marks) - 1) * 0.62))] if len(marks) > 2 else t * 0.62
+        lands, says = blows(s, marks)
+        hit = lands[0]
         # Tall: the fight above, the editor below. Wide: side by side.
         (pw, ph, px, py), (cw, ch, cx) = ((w, round(h * 0.58 / 2) * 2, 0, h - round(h * 0.58 / 2) * 2), (w, h - round(h * 0.58 / 2) * 2, 0)) if w < h else ((w // 4 * 2, h, 0, 0), (w - w // 4 * 2, h, w // 4 * 2))
-        listing, keys = coding(s, m, d, pw, ph, t, hit)
+        listing, keys = coding(s, m, d, pw, ph, t, lands, says)
         others = sorted((k for k, x in enumerate(render.steps) if x["clip"] and x["kind"] == "film"), key=lambda k: (render.steps[k].get("pace") != "rapid", k > i, abs(k - i)))
         clip = s["clip"] or (render.steps[others[0]]["clip"] if others else None)
         if clip:
@@ -518,13 +548,21 @@ def shot(render, i, d):
             inputs += ["-ss", at, "-i", fight]
         else:
             inputs += ["-loop", "1", "-i", draw("", d / "back.png", cw, ch, f"body{{{backdrop(m, cw, ch)}}}")]
-        graph.append(f"[0:v]scale={cw}:{ch}:force_original_aspect_ratio=increase:flags=lanczos,crop={cw}:{ch}:(iw-ow)/2:(ih-oh)*0.42,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS,pad={w}:{h}:{cx}:0[f0]")
+        # Every passed test jolts the fight, lights it green, and takes health from the rival.
+        jab = ""
+        if len(lands) > 1:
+            jab = "," + zoomed(cw, ch, "1.02+" + "+".join(f"0.16*exp(-9*max(0,it-{x:.3f}))*gte(it,{x:.3f})" for x in lands)) + ",colorbalance=gm=0.35:gh=0.25:enable='" + "+".join(f"between(t,{x:.3f},{x + 0.1:.3f})" for x in lands) + "'"
+        graph.append(f"[0:v]scale={cw}:{ch}:force_original_aspect_ratio=increase:flags=lanczos,crop={cw}:{ch}:(iw-ow)/2:(ih-oh)*0.42,setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t},setpts=PTS-STARTPTS{jab},pad={w}:{h}:{cx}:0[f0]")
         inputs += ["-f", "concat", "-safe", "0", "-i", listing]
-        full, low = still(health(m, d, cw, ch, "hp1.png", 67)), still(health(m, d, cw, ch, "hp2.png", 6))
-        graph.append(f"[1:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t}[ed];[f0][ed]overlay={px}:{py}[f1];[f1][{full}:v]overlay={cx}:0:enable='lt(t,{hit})'[f2];[f2][{low}:v]overlay={cx}:0:enable='gte(t,{hit})',"
-                     f"eq=brightness='0.2*exp(-11*max(0,t-{hit}))*gte(t,{hit})':eval=frame{',' + pulse(render, i, d, marks, w, h, calm=True) if hits else ''},format=rgba[p0]")
+        left = [67 - (67 - 6) * k / len(lands) for k in range(len(lands) + 1)]
+        bars = [still(health(m, d, cw, ch, f"hp{k}.png", v)) for k, v in enumerate(left)]
+        graph.append(f"[1:v]fps={FPS},tpad=stop_mode=clone:stop_duration={t},trim=duration={t}[ed];[f0][ed]overlay={px}:{py}[h0]")
+        for k, (b, a, z) in enumerate(zip(bars, [0, *lands], [*lands, t + 1])):
+            graph.append(f"[h{k}][{b}:v]overlay={cx}:0:enable='gte(t,{a})*lt(t,{z})'[h{k + 1}]")
+        glow = "+".join(f"{0.2 if len(lands) == 1 else 0.09}*exp(-11*max(0,t-{x}))*gte(t,{x})" for x in lands)
+        graph.append(f"[h{len(bars)}]eq=brightness='{glow}':eval=frame{',' + pulse(render, i, d, marks, w, h, calm=True) if hits else ''},format=rgba[p0]")
         picture = "p0"
-        drums = beat(d / "beat.wav", t, [hit], keys)
+        drums = beat(d / "beat.wav", t, lands, keys)
         if s["clip"] and has_sound(fight):
             sound = 0
     elif s["kind"] == "film" and s["clip"] and s.get("pace") == "rapid":
