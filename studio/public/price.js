@@ -33,7 +33,14 @@ export const filmPrice = (engine, resolution, shots) => {
     return n + clipPrice(engine, resolution, s);
   }, 0);
 };
-// Shouts are performed by two voices, and billed by the letter, stage direction included.
-export const SHOUT_TAG = "[shouting angrily] ";
-export const shoutPrice = (text) => 2 * (SHOUT_TAG.length + text.length) * 0.08 / 1000;
-export const shoutsPrice = (shots) => [...new Set(shots.map((s) => s.shout?.trim()).filter(Boolean))].reduce((n, t) => n + shoutPrice(t), 0);
+// A story spoken behind the pictures. Each part has a voice at ElevenLabs and a way of
+// speaking, and is billed by the letter, stage direction included.
+export const CAST = {
+  hero: { name: "The hero", voice: "Liam", how: "[quiet, intense, determined] " },
+  rival: { name: "The rival, deep and cold", voice: "Adam", how: "[slow, low, menacing] " },
+  narrator: { name: "Trailer narrator", voice: "Brian", how: "[deep movie trailer voice] " },
+  crew: { name: "Someone shouting", voice: "Callum", how: "[shouting angrily] " },
+};
+export const linesOf = (shots) => [...new Map(shots.filter((s) => s.line?.trim()).map((s) => { const who = CAST[s.who] ? s.who : "hero"; return [`${who}|${s.line.trim()}`, { who, text: s.line.trim() }]; })).values()];
+export const linePrice = ({ who, text }) => (CAST[who].how.length + text.length) * 0.08 / 1000;
+export const linesPrice = (shots) => linesOf(shots).reduce((n, l) => n + linePrice(l), 0);

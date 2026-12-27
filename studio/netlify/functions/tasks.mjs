@@ -8,7 +8,7 @@ import { Later, pause, withDeadline } from "../../server/groq.mjs";
 import { startRender } from "../../server/github.mjs";
 import * as film from "../../server/film.mjs";
 import { readLinks } from "../../server/links.mjs";
-import { clipPrice, isFilmed, shoutPrice } from "../../public/price.js";
+import { clipPrice, isFilmed, linePrice, linesOf } from "../../public/price.js";
 
 export const config = { path: "/internal/tasks", background: true };
 
@@ -109,19 +109,18 @@ async function voiceOver(job, says) {
   return audio;
 }
 
-// Each shout is bought once and kept; the same words again are free.
-async function makeShouts(t, job) {
+// Each line of the story is bought once and kept; the same words again are free.
+async function makeLines(t, job) {
   const made = new Map(), list = [];
-  for (const text of new Set(job.storyboard.steps.map((s) => s.shout?.trim()).filter(Boolean)))
-    for (const voice of film.SHOUTERS) {
-      const request = film.shoutRequest(text, voice), key = film.clipKey(request), at = `jobs/${t.id}/audio/${key}`;
-      list.push({ text, request, key, at, price: shoutPrice(text) / film.SHOUTERS.length, done: await db.readJson(`${at}.ok`), ticket: await db.readJson(`${at}.order`) });
-      made.set(text, [...(made.get(text) ?? []), key]);
-    }
+  for (const line of linesOf(job.storyboard.steps)) {
+    const request = film.lineRequest(line), key = film.clipKey(request), at = `jobs/${t.id}/audio/${key}`;
+    list.push({ text: line.text, request, key, at, price: linePrice(line), done: await db.readJson(`${at}.ok`), ticket: await db.readJson(`${at}.order`) });
+    made.set(`${line.who}|${line.text}`, key);
+  }
   const todo = list.filter((x) => !x.done);
   if (!todo.length) return made;
   if (!film.hasFilm()) throw new Error(film.NO_FILM);
-  if (todo.filter((x) => !x.ticket).reduce((n, x) => n + x.price, 0) + await db.getCost(t.id) > film.filmLimit()) throw new Error(`The shouts would take this video past your limit of $${film.filmLimit()}. Remove some, or raise FILM_LIMIT in Netlify.`);
+  if (todo.filter((x) => !x.ticket).reduce((n, x) => n + x.price, 0) + await db.getCost(t.id) > film.filmLimit()) throw new Error(`The spoken lines would take this video past your limit of $${film.filmLimit()}. Remove some, or raise FILM_LIMIT in Netlify.`);
   for (const x of todo) if (!x.ticket) {
     x.ticket = await film.submitClip(x.request);
     await db.writeJson(`${x.at}.order`, x.ticket); await db.addCost(t.id, x.price);
@@ -132,7 +131,7 @@ async function makeShouts(t, job) {
       let r;
       try { r = await film.checkClip(x.ticket); } catch (e) { await db.remove(`${x.at}.order`); await db.addCost(t.id, -x.price); throw e; }
       if (!r) continue;
-      if (r.failed) { await db.remove(`${x.at}.order`); throw new Error(`The voice wouldn't say "${x.text}". Change that shout and try again.`); }
+      if (r.failed) { await db.remove(`${x.at}.order`); await db.addCost(t.id, -x.price); throw new Error(`The voice wouldn't say "${x.text}". Change that line and try again.`); }
       await db.writeBytes(x.at, await film.downloadClip(r.url)); await db.writeJson(`${x.at}.ok`, x.done = true);
     }
     if (todo.some((x) => !x.done)) await pause(Number(process.env.FILM_POLL_MS) || 2000);
@@ -143,10 +142,10 @@ async function makeShouts(t, job) {
 async function renderFilm(t, job) {
   const { steps: shots, ...style } = job.storyboard, clips = await makeClips(t, job);
   if (!clips) return;
-  const shouts = await makeShouts(t, job), steps = [];
+  const lines = await makeLines(t, job), steps = [];
   for (const [i, shot] of shots.entries()) {
     const say = shot.say && job.voice !== "none" ? [shot.say] : [];
-    steps.push({ ...shot, say, audio: await voiceOver(job, say), clip: clips[i], shouts: shouts.get(shot.shout?.trim()) ?? [] });
+    steps.push({ ...shot, say, audio: await voiceOver(job, say), clip: clips[i], spoken: lines.get(`${shot.who}|${shot.line?.trim()}`) ?? null });
   }
   if (!(await current(t))) return;
   await db.writeJson(`jobs/${t.id}/manifest`, { kind: "film", renderId: t.renderId, voice: job.voice, resolution: job.resolution, shape: job.shape, links: job.links, beat: job.beat ?? 120, drums: job.drums !== false, music: job.music ?? null, ...style, steps });
