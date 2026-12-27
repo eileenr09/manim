@@ -339,10 +339,14 @@ def timing(render, i, d):
 
 
 def played(render, i, d):
-    """How many shots already used this shot's clip, and how far into it they got."""
+    """How many shots already used this shot's clip, and where in it this one starts.
+    Shots that share a clip are spread over all of it, in order, and never overlap."""
     key = (render.steps[i]["clip"] or {}).get("key")
-    before = [k for k in range(i) if render.steps[k]["clip"] and render.steps[k]["clip"]["key"] == key]
-    return len(before), sum(timing(render, k, d.parent / f"step{k}")[0] for k in before)
+    use = [k for k, x in enumerate(render.steps) if x["clip"] and x["clip"]["key"] == key]
+    long = {k: timing(render, k, d.parent / f"step{k}")[0] for k in use}
+    n = sum(k < i for k in use)
+    spare = seconds(fetch(render, render.steps[i]["clip"], d)) - 0.05 - sum(long.values()) if key else 0
+    return n, sum(long[k] for k in use if k < i) + n * max(0, spare) / max(1, len(use) - 1)
 
 
 def shared(render, i):
@@ -375,28 +379,45 @@ def pulse(render, i, d, marks, w, h, calm=False):
     beat = 60 / (render.m.get("beat") or 120)
     first = round(sum(timing(render, k, d.parent / f"step{k}")[0] for k in range(i)) / beat)
     since, frame, kick, flash, shake, split = "it", "1", "0", [], "0", []
+    short, end, way = len(marks) == 2, marks[-1], render.steps[i].get("out")
+    if render.steps[i].get("pace") == "hold":  # the calm before a drop: one slow push in
+        return zoomed(w, h, f"1+0.16*it/{end}") + leave(way, end, w)
     for k, at in enumerate(marks[:-1]):
         place = (first + k) % 4
         def then(new, old, at=at):
             return f"if(gte(it,{at:.3f}),{new},{old})"
         since = then(f"it-{at:.3f}", since)
-        kick = then("0.05" if calm else ("0.17", "0.1", "0.13", "0.1")[place], kick)
+        kick = then("0.05" if calm else "0.09" if short else ("0.17", "0.1", "0.13", "0.1")[place], kick)
         if not calm:
             frame = then("1.2" if place % 2 and k else "1.03", frame)
-            shake = then("1" if place == 2 else "0", shake)
+            shake = then("1" if place == 2 and not short else "0", shake)
         if place == 0 or not k:
             flash.append(f"{0.08 if calm else 0.2}*exp(-13*max(0,t-{at:.3f}))*gte(t,{at:.3f})")
-        if place == 2 and not calm:
+        if place == 2 and not calm and not short:
             split.append(f"between(t,{at:.3f},{at + 0.1:.3f})")
     z = f"({frame})*(1+({kick})*exp(-9*({since})))"
     wave = f"({shake})*0.022*exp(-10*({since}))"
     # The picture is a little larger than the frame while it shakes, so no edge shows.
     graph = zoomed(w, h, z, f"{wave}*sin(75*it)", f"{wave}*cos(61*it)")
     if flash:
-        graph += f",eq=brightness='{'+'.join(flash)}':eval=frame"
+        # A cut on the bar's first or third beat lands overexposed and settles in three frames.
+        burst = "" if calm or first % 2 else ":contrast='1+0.9*exp(-14*t)'"
+        graph += f",eq=brightness='{'+'.join(flash)}'{burst}:eval=frame"
     if split:
         graph += f",format=gbrp,rgbashift=rh={w // 80}:bh=-{w // 80}:enable='{'+'.join(split)}'"
-    return graph
+    return graph + leave(way, end, w)
+
+
+def leave(way, end, w):
+    """The last frames of a shot: a whip-pan blur, a negative, or a dip to black."""
+    if way == "whip":
+        return "".join(f",gblur=sigma={round(w * s)}:sigmaV=0.3:steps=2:enable='gte(t,{end - n / FPS - 0.01:.3f})'" for n, s in ((4, 0.02), (2, 0.07)))
+    if way == "negative":
+        on = f"enable='gte(t,{end - 2 / FPS - 0.01:.3f})'"
+        return f",format=gbrp,negate={on},hue=s=0:{on}"
+    if way == "black":
+        return f",fade=out:st={end - 0.2:.3f}:d=0.13"
+    return ""
 
 
 # -- one shot ----------------------------------------------------------------

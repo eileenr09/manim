@@ -64,9 +64,10 @@ export function cleanShot(s, links) {
     title: cut(s?.title, 80) || "Shot", kind, seconds: Math.round(Math.max(0.3, Math.min(10, Number(s?.seconds) || 4)) * 100) / 100,
     code: kind === "code" ? code || "def solve(values):\n    best = 0\n    for v in values:\n        best = max(best, v)\n    return best" : "",
     engine: Object.hasOwn(ENGINES, s?.engine ?? "") ? s.engine : "same",
-    pace: kind === "film" && s?.pace === "rapid" ? "rapid" : "normal",
+    pace: kind === "film" && ["rapid", "hold"].includes(s?.pace) ? s.pace : "normal",
     show: cut(s?.show, 3000), text: cut(s?.text, 90) || (kind === "headlines" ? cut(s?.title, 40) || "Breaking" : kind === "code" ? "Run tests & attack" : ""), sub: cut(s?.sub, 90), look: LOOKS.includes(s?.look) ? s.look : "caption",
     say: cut(s?.say, 400), link: kind === "site" ? link || links[0] : "",
+    out: ["whip", "negative", "black"].includes(s?.out) ? s.out : "cut", // how the shot ends when the song leads
     mute: s?.mute === true, // the clip's own sound is left out
     take: Math.max(0, Math.min(99, Math.trunc(Number(s?.take)) || 0)), // raised to film the same words again
   };
