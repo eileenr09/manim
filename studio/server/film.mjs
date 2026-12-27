@@ -97,14 +97,24 @@ export function clipRequest(job, shot) {
 // The same request always has the same key, so a finished clip is never bought twice.
 export const clipKey = (request, take = 0) => createHash("sha256").update(JSON.stringify([request, take])).digest("hex").slice(0, 24);
 
+const UNSAFE = /content[_ ]policy|nsfw/i;
 async function fal(url, init = {}) {
   if (!url.startsWith(`${base()}/`)) throw new Error("Unexpected address from fal"); // the key goes nowhere else
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(30000), headers: { authorization: `Key ${process.env.FAL_KEY.trim()}`, "content-type": "application/json" } });
   if (r.ok) return r.json();
-  const why = await r.text().catch(() => "");
-  if (/balance|locked|billing/i.test(why)) throw Object.assign(new Error("Your fal account is out of credit. Add some at fal.ai, then make the video again."), { broke: true });
-  if (r.status === 401 || r.status === 403) throw new Error("fal rejected the key. Check FAL_KEY in Netlify, then redeploy.");
-  throw Object.assign(new Error(`fal answered with an error (${r.status}).`), { again: r.status === 429 || r.status >= 500 });
+  const text = await r.text().catch(() => ""), why = reason(text);
+  console.error("fal", r.status, new URL(url).pathname, why);
+  // Only fal's own words for a locked account: its replies also repeat settings such as "balanced".
+  if (/user is locked|exhausted balance/i.test(why)) throw Object.assign(new Error(`fal has locked the account this key belongs to. fal says: "${why}"`), { broke: true });
+  if (r.status === 401 || r.status === 403) throw new Error(`fal refused the key. fal says: "${why}" Check FAL_KEY in Netlify, then redeploy.`);
+  throw Object.assign(new Error(`fal answered with an error (${r.status}): "${why}"`), { again: r.status === 429 || r.status >= 500, refused: UNSAFE.test(text), rejected: true });
+}
+// What fal says went wrong, without the request it repeats back.
+function reason(text) {
+  let d;
+  try { d = JSON.parse(text); d = d.detail ?? d.error ?? d.message ?? d; } catch { d = text; }
+  if (Array.isArray(d)) d = d.map((x) => [x?.loc?.filter?.((l) => l !== "body").join("."), x?.msg].filter(Boolean).join(": ")).join("; ");
+  return (typeof d === "string" ? d : JSON.stringify(d?.msg ?? d?.message ?? "no reason given")).slice(0, 300) || "no reason given";
 }
 export async function submitClip({ model, input }) {
   const r = await fal(`${base()}/${model}`, { method: "POST", body: JSON.stringify(input) });
@@ -115,11 +125,12 @@ export async function checkClip(ticket) {
   let s;
   try { s = await fal(ticket.status); } catch (e) { if (e.again || e.name === "TimeoutError" || e instanceof TypeError) return null; throw e; }
   if (s.status !== "COMPLETED") return null;
-  if (s.error) return { failed: true };
+  if (s.error && UNSAFE.test(JSON.stringify(s))) return { failed: true };
   try {
     const url = (await fal(ticket.result)).video?.url;
-    return url ? { url } : { failed: true };
-  } catch (e) { if (e.again || e.name === "TimeoutError" || e instanceof TypeError) return null; if (/credit|FAL_KEY/.test(e.message)) throw e; return { failed: true }; }
+    if (url) return { url };
+    throw Object.assign(new Error(`fal couldn't make a clip. fal says: "${reason(JSON.stringify(s))}"`), { rejected: true });
+  } catch (e) { if (e.again || e.name === "TimeoutError" || e instanceof TypeError) return null; if (e.refused) return { failed: true }; throw e; }
 }
 export async function downloadClip(url) {
   const r = await fetch(url, { signal: AbortSignal.timeout(120000) });
